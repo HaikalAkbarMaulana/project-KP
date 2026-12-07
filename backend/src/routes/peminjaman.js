@@ -73,12 +73,23 @@ const batasPengajuan = pembatasLaju({
   pesan: 'Terlalu banyak pengajuan dalam satu jam. Coba lagi nanti, atau hubungi petugas lab.',
 });
 
-/** Bagian isian yang sama untuk pengajuan guru maupun catatan petugas lab. */
-function bacaRincianPinjam(body) {
+/**
+ * Bagian isian yang sama untuk pengajuan guru maupun catatan petugas lab.
+ *
+ * Keperluan wajib diisi pada pengajuan guru, karena petugas perlu tahu
+ * alasannya sebelum menyetujui. Pada catatan petugas lab keperluan boleh
+ * kosong: gurunya sudah berdiri di depan petugas dan alasannya biasanya
+ * sudah disampaikan lisan, jadi mewajibkannya hanya memperlambat antrean.
+ *
+ * Kolom keperluan di basis data bersifat NOT NULL, sedangkan v.teks()
+ * mengembalikan null untuk isian kosong. Karena itu hasilnya dijadikan
+ * teks kosong, bukan null.
+ */
+function bacaRincianPinjam(body, { keperluanWajib = true } = {}) {
   const rincian = {
     alat_id: v.uuid(body.alat_id, 'Alat', { wajib: true }),
     jumlah: v.bilangan(body.jumlah, 'Jumlah', { wajib: true, min: 1, maks: 1000 }),
-    keperluan: v.teks(body.keperluan, 'Keperluan', { wajib: true, maks: 500 }),
+    keperluan: v.teks(body.keperluan, 'Keperluan', { wajib: keperluanWajib, maks: 500 }) ?? '',
     tanggal_pinjam: v.tanggal(body.tanggal_pinjam, 'Tanggal pinjam', { wajib: true }),
     tanggal_rencana_kembali: v.tanggal(body.tanggal_rencana_kembali, 'Rencana kembali', { wajib: true }),
   };
@@ -101,7 +112,7 @@ function bacaIsianPeminjaman(body) {
     nip_peminjam: v.teks(body.nip_peminjam, 'NIP / NUPTK', { maks: 30 }),
     mapel: v.teks(body.mapel, 'Mata pelajaran', { maks: 80 }),
     no_hp: v.nomorHp(body.no_hp, 'Nomor HP', { wajib: true }),
-    ...bacaRincianPinjam(body),
+    ...bacaRincianPinjam(body, { keperluanWajib: false }),
   };
 }
 

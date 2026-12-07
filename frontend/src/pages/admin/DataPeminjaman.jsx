@@ -887,29 +887,97 @@ const FORM_CATAT_KOSONG = {
  * petugas kadang baru sempat mencatat kejadian kemarin.
  */
 function FormCatatPeminjaman({ terbuka, onTutup, onSimpan }) {
-  const { data: dataAlat } = useAmbilData('/alat?ketersediaan=tersedia&per_halaman=200', {
-    aktif: terbuka,
-  });
-  const daftarAlat = (dataAlat?.data ?? []).filter((a) => a.boleh_dipinjam);
+  // Seluruh alat diambil, bukan hanya yang tersedia, supaya penelusuran
+  // kode bisa membedakan "kode tidak ada" dari "kodenya benar tetapi
+  // stoknya habis". Daftar pilihan di bawahnya tetap hanya yang tersedia.
+  //
+  // Batas per_halaman di API adalah 200, sedangkan inventaris sekolah saat
+  // ini 107 alat. Kalau kelak melewati 200, penelusuran kode di sini tidak
+  // lagi menjangkau semuanya dan perlu diubah menjadi pencarian ke server.
+  const { data: dataAlat } = useAmbilData('/alat?per_halaman=200', { aktif: terbuka });
+  const semuaAlat = dataAlat?.data ?? [];
+  const daftarAlat = semuaAlat.filter((a) => a.boleh_dipinjam && a.jumlah_tersedia > 0);
+  const alatTerpotong = (dataAlat?.halaman?.total ?? 0) > semuaAlat.length;
+
+  // Nama guru dipilih dari akun yang terdaftar supaya ejaannya seragam,
+  // tetapi tetap boleh diketik sendiri: guru yang belum punya akun pun
+  // harus bisa dicatat, dan itu memang tujuan form ini sejak awal.
+  const { data: dataGuru } = useAmbilData('/admin/guru', { aktif: terbuka });
+  const daftarGuru = (dataGuru?.data ?? []).filter((g) => g.aktif);
 
   const [form, setForm] = useState(FORM_CATAT_KOSONG);
-  const [galat, setGalat] = useState('');
+  const [kode, setKode] = useState('');
   const [menyimpan, setMenyimpan] = useState(false);
+  const [galat, setGalat] = useState('');
   const [pernahTerbuka, setPernahTerbuka] = useState(false);
 
   if (terbuka !== pernahTerbuka) {
     setPernahTerbuka(terbuka);
-    if (terbuka) { setForm(FORM_CATAT_KOSONG); setGalat(''); }
+    if (terbuka) { setForm(FORM_CATAT_KOSONG); setKode(''); setGalat(''); }
   }
 
-  const alatDipilih = daftarAlat.find((a) => a.id === form.alat_id);
+  const alatDipilih = semuaAlat.find((a) => a.id === form.alat_id);
+  const kodeTidakKetemu = kode.trim() !== '' && !alatDipilih;
+  const siapDipinjam = Boolean(
+    alatDipilih && alatDipilih.boleh_dipinjam && alatDipilih.jumlah_tersedia > 0
+  );
 
   function ubah(kunci) {
     return (e) => setForm((f) => ({ ...f, [kunci]: e.target.value }));
   }
 
+  /** Kode ditempel atau diketik; alatnya langsung dikenali tanpa menekan apa pun. */
+  function ubahKode(e) {
+    const nilai = e.target.value;
+    setKode(nilai);
+    const bersih = nilai.trim().toLowerCase();
+    const ketemu = bersih
+      ? semuaAlat.find((a) => (a.kode_alat ?? '').toLowerCase() === bersih)
+      : null;
+    setForm((f) => ({ ...f, alat_id: ketemu ? ketemu.id : '' }));
+  }
+
+  /** Alat dipilih lewat daftar nama; kotak kode ikut menyesuaikan. */
+  function ubahAlatDariDaftar(e) {
+    const id = e.target.value;
+    setForm((f) => ({ ...f, alat_id: id }));
+    setKode(semuaAlat.find((a) => a.id === id)?.kode_alat ?? '');
+  }
+
+  /**
+   * Nama diketik atau dipilih dari daftar. Kalau persis sama dengan nama
+   * guru yang terdaftar, NIP, mata pelajaran, dan nomor HP-nya ikut terisi
+   * supaya petugas tidak perlu mengetik ulang dan tidak salah ketik.
+   */
+  function ubahNama(e) {
+    const nilai = e.target.value;
+    const guru = daftarGuru.find((g) => g.nama === nilai);
+    setForm((f) => ({
+      ...f,
+      nama_peminjam: nilai,
+      ...(guru
+        ? {
+            nip_peminjam: guru.nip ?? '',
+            mapel: guru.mapel ?? '',
+            no_hp: guru.no_hp ?? f.no_hp,
+          }
+        : {}),
+    }));
+  }
+
   async function simpan(e) {
     e.preventDefault();
+    // Kode boleh menunjuk alat yang stoknya habis atau yang memang tidak
+    // dipinjamkan. Server menolaknya, tetapi ditahan di sini supaya
+    // petugas tahu sebabnya tanpa menunggu balasan.
+    if (!siapDipinjam) {
+      setGalat(
+        alatDipilih
+          ? `"${alatDipilih.nama_alat}" tidak bisa dipinjamkan saat ini. Pilih alat lain.`
+          : 'Alat belum dipilih. Isi kode alat atau pilih dari daftar nama.'
+      );
+      return;
+    }
     setGalat('');
     setMenyimpan(true);
     try {
@@ -932,10 +1000,75 @@ function FormCatatPeminjaman({ terbuka, onTutup, onSimpan }) {
 
         <PesanGalat pesan={galat} />
 
+        <div className="grid gap-4 sm:grid-cols-3">
+          <div className="sm:col-span-2">
+            <IsianCatat label="Kode alat" wajib>
+              <input autoFocus value={kode} onChange={ubahKode} maxLength={50}
+                className="input font-mono" placeholder="Tempel atau ketik kode alat" />
+            </IsianCatat>
+            {alatDipilih ? (
+              <p className={`mt-1.5 text-xs font-medium ${
+                siapDipinjam ? 'text-emerald-700' : 'text-rose-600'}`}>
+                {alatDipilih.nama_alat}
+                {!alatDipilih.boleh_dipinjam
+                  ? ' — alat ini tidak dipinjamkan'
+                  : alatDipilih.jumlah_tersedia > 0
+                    ? ` — tersedia ${alatDipilih.jumlah_tersedia} unit`
+                    : ' — stoknya sedang habis'}
+              </p>
+            ) : kodeTidakKetemu ? (
+              <p className="mt-1.5 text-xs text-rose-600">
+                Kode tidak ditemukan. Pilih lewat daftar nama di bawah.
+              </p>
+            ) : (
+              <p className="mt-1.5 text-xs text-slate-400">
+                Nama alat muncul sendiri setelah kodenya diisi.
+              </p>
+            )}
+          </div>
+          <IsianCatat label="Jumlah" wajib>
+            <input required type="number" {...ISIAN_ANGKA} min={1}
+              max={alatDipilih?.jumlah_tersedia || undefined}
+              value={form.jumlah} onChange={ubah('jumlah')} className="input" />
+          </IsianCatat>
+        </div>
+
+        {/*
+          Daftar ini sengaja tidak ditandai required. Kalau ditandai, peramban
+          akan menuntut isiannya lebih dulu dan menempelkan pesan bawaannya di
+          sini — padahal petugas yang memakai kode alat tidak pernah menyentuh
+          daftar ini, dan alat yang stoknya habis pun tidak ada pilihannya di
+          sini. Pemeriksaannya ditangani simpan(), yang pesannya menyebut sebab
+          sebenarnya.
+        */}
+        <IsianCatat label="Atau pilih dari daftar nama">
+          <select value={form.alat_id} onChange={ubahAlatDariDaftar} className="input">
+            <option value="">Pilih alat</option>
+            {daftarAlat.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.kode_alat} — {a.nama_alat} (tersedia {a.jumlah_tersedia})
+              </option>
+            ))}
+          </select>
+          {alatTerpotong && (
+            <p className="mt-1.5 text-xs text-amber-700">
+              Daftar alat terlalu panjang untuk ditampilkan seluruhnya. Pakai kode alat.
+            </p>
+          )}
+        </IsianCatat>
+
         <div className="grid gap-4 sm:grid-cols-2">
           <IsianCatat label="Nama peminjam" wajib>
             <input required maxLength={120} value={form.nama_peminjam}
-              onChange={ubah('nama_peminjam')} className="input" placeholder="Rina Kusumawati, S.Pd." />
+              onChange={ubahNama} list="guru-terdaftar" className="input"
+              placeholder="Ketik nama, lalu pilih dari daftar" />
+            <datalist id="guru-terdaftar">
+              {daftarGuru.map((g) => (
+                <option key={g.id} value={g.nama}>
+                  {[g.mapel, g.nip].filter(Boolean).join(' · ')}
+                </option>
+              ))}
+            </datalist>
           </IsianCatat>
           <IsianCatat label="Nomor HP" wajib>
             <input required type="tel" maxLength={20} value={form.no_hp}
@@ -946,25 +1079,6 @@ function FormCatatPeminjaman({ terbuka, onTutup, onSimpan }) {
           </IsianCatat>
           <IsianCatat label="Mata pelajaran">
             <input maxLength={80} value={form.mapel} onChange={ubah('mapel')} className="input" placeholder="IPA" />
-          </IsianCatat>
-        </div>
-
-        <div className="grid gap-4 sm:grid-cols-3">
-          <div className="sm:col-span-2">
-            <IsianCatat label="Alat" wajib>
-              <select required value={form.alat_id} onChange={ubah('alat_id')} className="input">
-                <option value="">Pilih alat</option>
-                {daftarAlat.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.nama_alat} — tersedia {a.jumlah_tersedia}
-                  </option>
-                ))}
-              </select>
-            </IsianCatat>
-          </div>
-          <IsianCatat label="Jumlah" wajib>
-            <input required type="number" {...ISIAN_ANGKA} min={1} max={alatDipilih?.jumlah_tersedia || undefined}
-              value={form.jumlah} onChange={ubah('jumlah')} className="input" />
           </IsianCatat>
         </div>
 
@@ -979,8 +1093,8 @@ function FormCatatPeminjaman({ terbuka, onTutup, onSimpan }) {
           </IsianCatat>
         </div>
 
-        <IsianCatat label="Keperluan" wajib>
-          <textarea required rows={2} maxLength={500} value={form.keperluan}
+        <IsianCatat label="Keperluan (boleh dikosongkan)">
+          <textarea rows={2} maxLength={500} value={form.keperluan}
             onChange={ubah('keperluan')} className="input"
             placeholder="Praktikum kelas VIII A, materi rangkaian listrik" />
         </IsianCatat>
