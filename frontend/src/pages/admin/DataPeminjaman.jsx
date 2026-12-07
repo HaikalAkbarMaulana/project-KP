@@ -894,7 +894,9 @@ function FormCatatPeminjaman({ terbuka, onTutup, onSimpan }) {
   // Batas per_halaman di API adalah 200, sedangkan inventaris sekolah saat
   // ini 107 alat. Kalau kelak melewati 200, penelusuran kode di sini tidak
   // lagi menjangkau semuanya dan perlu diubah menjadi pencarian ke server.
-  const { data: dataAlat } = useAmbilData('/alat?per_halaman=200', { aktif: terbuka });
+  const { data: dataAlat, memuat: memuatAlat } = useAmbilData('/alat?per_halaman=200', {
+    aktif: terbuka,
+  });
   const semuaAlat = dataAlat?.data ?? [];
   const daftarAlat = semuaAlat.filter((a) => a.boleh_dipinjam && a.jumlah_tersedia > 0);
   const alatTerpotong = (dataAlat?.halaman?.total ?? 0) > semuaAlat.length;
@@ -907,17 +909,32 @@ function FormCatatPeminjaman({ terbuka, onTutup, onSimpan }) {
 
   const [form, setForm] = useState(FORM_CATAT_KOSONG);
   const [kode, setKode] = useState('');
+  const [idDariDaftar, setIdDariDaftar] = useState('');
   const [menyimpan, setMenyimpan] = useState(false);
   const [galat, setGalat] = useState('');
   const [pernahTerbuka, setPernahTerbuka] = useState(false);
 
   if (terbuka !== pernahTerbuka) {
     setPernahTerbuka(terbuka);
-    if (terbuka) { setForm(FORM_CATAT_KOSONG); setKode(''); setGalat(''); }
+    if (terbuka) {
+      setForm(FORM_CATAT_KOSONG); setKode(''); setIdDariDaftar(''); setGalat('');
+    }
   }
 
-  const alatDipilih = semuaAlat.find((a) => a.id === form.alat_id);
-  const kodeTidakKetemu = kode.trim() !== '' && !alatDipilih;
+  // Pencocokan kode dihitung ulang pada setiap render, bukan sekali saja di
+  // dalam penangan ketikan. Kalau dihitung di penangan, kode yang ditempel
+  // sebelum daftar alat selesai diambil akan dinyatakan tidak ditemukan dan
+  // tidak pernah diperiksa lagi walaupun datanya sudah tiba sesaat kemudian.
+  // Kotak kode mendapat fokus begitu dialog terbuka, jadi tempel-secepatnya
+  // justru keadaan yang paling lazim.
+  const kodeBersih = kode.trim().toLowerCase();
+  const alatDariKode = kodeBersih
+    ? semuaAlat.find((a) => (a.kode_alat ?? '').trim().toLowerCase() === kodeBersih) ?? null
+    : null;
+  const alatDipilih =
+    alatDariKode ?? semuaAlat.find((a) => a.id === idDariDaftar) ?? null;
+
+  const kodeTidakKetemu = kodeBersih !== '' && !alatDariKode && !memuatAlat;
   const siapDipinjam = Boolean(
     alatDipilih && alatDipilih.boleh_dipinjam && alatDipilih.jumlah_tersedia > 0
   );
@@ -926,21 +943,16 @@ function FormCatatPeminjaman({ terbuka, onTutup, onSimpan }) {
     return (e) => setForm((f) => ({ ...f, [kunci]: e.target.value }));
   }
 
-  /** Kode ditempel atau diketik; alatnya langsung dikenali tanpa menekan apa pun. */
+  /** Kode ditempel atau diketik; alatnya dikenali tanpa menekan apa pun. */
   function ubahKode(e) {
-    const nilai = e.target.value;
-    setKode(nilai);
-    const bersih = nilai.trim().toLowerCase();
-    const ketemu = bersih
-      ? semuaAlat.find((a) => (a.kode_alat ?? '').toLowerCase() === bersih)
-      : null;
-    setForm((f) => ({ ...f, alat_id: ketemu ? ketemu.id : '' }));
+    setKode(e.target.value);
+    setIdDariDaftar('');
   }
 
   /** Alat dipilih lewat daftar nama; kotak kode ikut menyesuaikan. */
   function ubahAlatDariDaftar(e) {
     const id = e.target.value;
-    setForm((f) => ({ ...f, alat_id: id }));
+    setIdDariDaftar(id);
     setKode(semuaAlat.find((a) => a.id === id)?.kode_alat ?? '');
   }
 
@@ -981,7 +993,11 @@ function FormCatatPeminjaman({ terbuka, onTutup, onSimpan }) {
     setGalat('');
     setMenyimpan(true);
     try {
-      const res = await api.post('/peminjaman/catat', { ...form, jumlah: Number(form.jumlah) });
+      const res = await api.post('/peminjaman/catat', {
+        ...form,
+        alat_id: alatDipilih.id,
+        jumlah: Number(form.jumlah),
+      });
       onSimpan(res.pesan || 'Peminjaman tercatat.');
     } catch (err) {
       setGalat(err.message);
@@ -1016,6 +1032,8 @@ function FormCatatPeminjaman({ terbuka, onTutup, onSimpan }) {
                     ? ` — tersedia ${alatDipilih.jumlah_tersedia} unit`
                     : ' — stoknya sedang habis'}
               </p>
+            ) : memuatAlat ? (
+              <p className="mt-1.5 text-xs text-slate-400">Memuat daftar alat…</p>
             ) : kodeTidakKetemu ? (
               <p className="mt-1.5 text-xs text-rose-600">
                 Kode tidak ditemukan. Pilih lewat daftar nama di bawah.
@@ -1042,7 +1060,7 @@ function FormCatatPeminjaman({ terbuka, onTutup, onSimpan }) {
           sebenarnya.
         */}
         <IsianCatat label="Atau pilih dari daftar nama">
-          <select value={form.alat_id} onChange={ubahAlatDariDaftar} className="input">
+          <select value={alatDipilih?.id ?? ''} onChange={ubahAlatDariDaftar} className="input">
             <option value="">Pilih alat</option>
             {daftarAlat.map((a) => (
               <option key={a.id} value={a.id}>
