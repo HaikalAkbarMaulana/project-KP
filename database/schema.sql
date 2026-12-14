@@ -512,6 +512,30 @@ drop policy if exists "log_baca_admin" on public.log_aktivitas;
 -- tanpa itu, permintaan anon ikut mengevaluasi adalah_admin() sehingga
 -- peran anon terpaksa diberi izin menjalankannya.
 create policy "alat_baca_publik" on public.alat for select using (true);
+
+-- Kebijakan di atas membuka seluruh BARIS alat untuk umum, dan itu memang
+-- disengaja: katalog alat adalah halaman publik. Tetapi RLS bekerja pada
+-- tingkat baris, bukan kolom, sehingga tanpa pengaturan di bawah harga
+-- perolehan, sumber dana, nomor seri, dan tahun perolehan ikut terbaca oleh
+-- siapa pun yang memakai anon key langsung — melewati penyaringan kolom yang
+-- sudah ada di backend. Temuan ini berasal dari pengujian OWASP WSTG.
+--
+-- Hak tingkat tabel harus dicabut LEBIH DULU: mencabut hak kolom satu per
+-- satu tidak berpengaruh selama hak select tingkat tabel masih dipegang,
+-- karena hak yang lebih luas menang.
+--
+-- Petugas lab tetap melihat seluruh kolom: backend memakai service_role key,
+-- yang tidak terpengaruh pencabutan ini.
+revoke select on public.alat from anon, authenticated;
+
+-- Daftar ini sengaja sama persis dengan KOLOM_PUBLIK di
+-- backend/src/routes/alat.js, supaya hanya ada satu pengertian
+-- "kolom publik" dan keduanya tidak bisa berbeda diam-diam.
+grant select (
+  id, kode_alat, nama_alat, kategori_id, ruangan_id,
+  jumlah_baik, jumlah_rusak, jumlah_total, jumlah_tersedia,
+  merk_tipe, boleh_dipinjam, foto_url, deskripsi
+) on public.alat to anon, authenticated;
 create policy "alat_tulis_admin" on public.alat for all to authenticated
   using (public.adalah_admin()) with check (public.adalah_admin());
 
