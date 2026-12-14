@@ -2,6 +2,14 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { supabase } from '../lib/supabaseClient';
 import { api } from '../lib/api';
 import { keEmailMasuk } from '../lib/akunGuru';
+import {
+  JEDA_PERIKSA_MS,
+  PERISTIWA_AKTIVITAS,
+  PESAN_SESI_HABIS,
+  catatAktivitas,
+  lupakanAktivitas,
+  sudahLewatBatas,
+} from '../lib/masaSesi';
 
 const AuthContext = createContext(null);
 
@@ -66,11 +74,44 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
+  /**
+   * Menutup sesi karena batas menganggur terlampaui.
+   *
+   * signOut() dipanggil, bukan sekadar membersihkan state React, karena
+   * yang perlu dibatalkan adalah refresh token-nya di server. Membersihkan
+   * state saja akan menyisakan token yang masih sah — dan token itulah
+   * yang berharga bagi siapa pun yang sempat menyalinnya.
+   */
+  const akhiriKarenaMenganggur = useCallback(async () => {
+    lupakanAktivitas();
+    try {
+      await supabase.auth.signOut();
+    } catch {
+      // Gagal menghubungi server tidak boleh membuat sesi tetap terbuka di
+      // layar. Tokennya memang belum tentu batal, tapi akun tidak lagi
+      // terpampang bagi orang berikutnya yang memakai komputer ini.
+    }
+    setPengguna(null);
+    setMemuat(false);
+    setAlasanKeluar(PESAN_SESI_HABIS);
+  }, []);
+
   useEffect(() => {
     let aktif = true;
 
     supabase.auth.getSession().then(({ data }) => {
-      if (aktif) segarkanProfil(!!data.session);
+      if (!aktif) return;
+
+      // Diperiksa sebelum profil diambil, supaya sesi yang sudah
+      // kedaluwarsa semalaman tidak sempat menampilkan isi halaman
+      // sekejap sebelum pengguna dilempar keluar.
+      if (data.session && sudahLewatBatas()) {
+        akhiriKarenaMenganggur();
+        return;
+      }
+
+      if (data.session) catatAktivitas();
+      segarkanProfil(!!data.session);
     });
 
     const { data: pendengar } = supabase.auth.onAuthStateChange((peristiwa, sesi) => {
@@ -85,7 +126,46 @@ export function AuthProvider({ children }) {
       aktif = false;
       pendengar.subscription.unsubscribe();
     };
-  }, [segarkanProfil]);
+  }, [segarkanProfil, akhiriKarenaMenganggur]);
+
+  /**
+   * Penjaga masa menganggur. Hanya berjalan selama ada yang masuk.
+   *
+   * Pemeriksaannya berkala, bukan satu setTimeout panjang, karena timer
+   * panjang tidak dapat dipercaya: browser memperlambatnya pada tab yang
+   * tersembunyi, dan laptop yang ditutup menghentikannya sama sekali.
+   * Membandingkan selisih waktu tiap setengah menit membuat laptop yang
+   * tidur tiga jam tetap terhitung menganggur tiga jam.
+   */
+  useEffect(() => {
+    if (!pengguna) return undefined;
+
+    catatAktivitas();
+
+    const tandai = () => catatAktivitas();
+    for (const nama of PERISTIWA_AKTIVITAS) {
+      window.addEventListener(nama, tandai, { passive: true });
+    }
+
+    // Kembali ke tab ini bukan tanda aktivitas, melainkan saat paling tepat
+    // untuk memeriksa: di sinilah ketahuan bahwa halamannya ditinggal lama.
+    const saatTampilBerubah = () => {
+      if (document.visibilityState === 'visible' && sudahLewatBatas()) {
+        akhiriKarenaMenganggur();
+      }
+    };
+    document.addEventListener('visibilitychange', saatTampilBerubah);
+
+    const pengatur = setInterval(() => {
+      if (sudahLewatBatas()) akhiriKarenaMenganggur();
+    }, JEDA_PERIKSA_MS);
+
+    return () => {
+      for (const nama of PERISTIWA_AKTIVITAS) window.removeEventListener(nama, tandai);
+      document.removeEventListener('visibilitychange', saatTampilBerubah);
+      clearInterval(pengatur);
+    };
+  }, [pengguna, akhiriKarenaMenganggur]);
 
   /**
    * Masuk dengan NIP (guru) atau email (petugas lab).
@@ -106,6 +186,10 @@ export function AuthProvider({ children }) {
           : error.message
       );
     }
+
+    // Hitungan menganggur dimulai dari detik ini, bukan dari sisa penanda
+    // pemakaian sebelumnya di komputer yang sama.
+    catatAktivitas();
 
     const { profil, galat } = await segarkanProfil(!!data.session);
 
@@ -139,6 +223,7 @@ export function AuthProvider({ children }) {
   }, [segarkanProfil]);
 
   const keluar = useCallback(async () => {
+    lupakanAktivitas();
     await supabase.auth.signOut();
     setPengguna(null);
     // Keluar atas kemauan sendiri tidak butuh penjelasan apa pun.
