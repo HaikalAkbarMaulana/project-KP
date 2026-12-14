@@ -4,8 +4,8 @@
 |---|---|
 | Target | vercel |
 | Alamat API | `https://inventaris-api.vercel.app/api` |
-| Alamat Web | `https://inventaris-web.vercel.app` |
-| Waktu pengujian | Selasa, 15 Desember 2026 pukul 00.26 |
+| Alamat Web | `https://inventaris-web-beige.vercel.app` |
+| Waktu pengujian | Selasa, 15 Desember 2026 pukul 02.41 |
 | Acuan | OWASP Web Security Testing Guide v4.2 |
 | Jumlah pemeriksaan | 24 |
 
@@ -13,11 +13,10 @@
 
 | Putusan | Jumlah | Arti |
 |---|---:|---|
-| GAGAL | 1 | Kelemahan yang perlu segera diperbaiki |
-| PERINGATAN | 2 | Kelemahan yang diketahui, dengan alasan atau rencana perbaikan |
+| PERINGATAN | 1 | Kelemahan yang diketahui, dengan alasan atau rencana perbaikan |
 | MANUAL | 3 | Sengaja tidak diotomatiskan, diperiksa dengan membaca kode |
 | INFO | 1 | Keterangan, bukan penilaian |
-| LULUS | 12 | Pemeriksaan terpenuhi |
+| LULUS | 14 | Pemeriksaan terpenuhi |
 | DILEWATI | 5 | Tidak dapat dijalankan pada target ini |
 
 ## Pengumpulan Informasi
@@ -59,14 +58,14 @@
 | WSTG-ATHZ-01 | Penelusuran direktori tidak membuahkan berkas sistem | **LULUS** | Tidak ada isi berkas sistem yang terbaca. |
 | WSTG-ATHZ-04 | Data peminjaman orang lain tidak terbaca lewat tebakan id | **DILEWATI** | Permintaan dihentikan perlindungan bot bawaan platform (403 Security Checkpoint) sebelum sampai ke aplikasi, sehingga pemeriksaan ini tidak menguji apa pun. Tunggu beberapa menit lalu jalankan ulang. Terpicunya perlindungan ini sendiri menunjukkan ada lapisan pertahanan di tepi jaringan, di luar kode aplikasi. |
 | WSTG-ATHZ-02 (RLS) | Tabel rahasia tertutup bagi anon key | **LULUS** | Ketiga tabel rahasia tidak membalas satu baris pun bagi anon key — RLS bekerja. |
-| WSTG-ATHZ-04 (RLS kolom) | Kolom nilai aset tidak terbuka bagi anon key | **PERINGATAN** | Harga perolehan dan sumber dana terbaca lewat anon key. Backend menyembunyikannya dari pengunjung, tetapi kebijakan "alat_baca_publik" mengizinkan seluruh kolom, sehingga penyaringan di backend dapat dilewati dengan memanggil Supabase langsung. |
+| WSTG-ATHZ-04 (RLS kolom) | Kolom nilai aset tidak terbuka bagi anon key | **LULUS** | Permintaan ditolak pada tingkat hak akses kolom Postgres, bukan hanya disaring backend. Penyaringan di backend karena itu tidak dapat dilewati dengan memanggil Supabase langsung. |
 
 ## Manajemen Sesi
 
 | Kode WSTG | Pemeriksaan | Putusan | Keterangan |
 |---|---|---|---|
 | WSTG-SESS-02 | API tidak menyetel cookie sesi | **DILEWATI** | Permintaan dihentikan perlindungan bot bawaan platform (403 Security Checkpoint) sebelum sampai ke aplikasi, sehingga pemeriksaan ini tidak menguji apa pun. Tunggu beberapa menit lalu jalankan ulang. Terpicunya perlindungan ini sendiri menunjukkan ada lapisan pertahanan di tepi jaringan, di luar kode aplikasi. |
-| WSTG-SESS-07 | Sesi berakhir sendiri setelah menganggur | **GAGAL** | Mekanisme keluar otomatis tidak ditemukan pada berkas yang disajikan. Pada target terhosting ini berarti versi yang terpasang belum diperbarui — perubahan perlu di-deploy ulang. |
+| WSTG-SESS-07 | Sesi berakhir sendiri setelah menganggur | **LULUS** | Berkas yang disajikan memuat mekanisme keluar otomatis 30 menit. |
 | WSTG-SESS-06 | Fungsi keluar membatalkan token di server | **MANUAL** | Keluar memanggil supabase.auth.signOut(), yang membatalkan refresh token di sisi Supabase — bukan sekadar menghapus keadaan di browser. Pembuktiannya perlu sesi sungguhan, jadi tidak diuji otomatis di sini agar tidak ada akun sekolah yang terganggu. |
 
 ## Validasi Masukan
@@ -118,19 +117,19 @@ peminjaman: 200 (0 baris) · profil: 200 (0 baris) · log_aktivitas: 200 (0 bari
 **WSTG-ATHZ-04 (RLS kolom) — Kolom nilai aset tidak terbuka bagi anon key**
 
 ```
-3 baris memuat nilai pada kolom harga_satuan/sumber_dana
+401 permission denied untuk kolom harga_satuan/sumber_dana
 ```
 
 **WSTG-SESS-07 — Sesi berakhir sendiri setelah menganggur**
 
 ```
-Jalur yang diperiksa: /_next/static/chunks/d087f70dd3d69b11.js, /_next/static/chunks/06525dfb60487280.js, /_next/static/chunks/6740f161f60c6ab5.js, /_next/static/chunks/turbopack-d4cb469b177a019c.js, /src/lib/masaSesi.js
+Ditemukan pada /assets/index-BfZjJ9iT.js
 ```
 
 **WSTG-INPV-05 — Injeksi SQL tidak membuahkan galat basis data**
 
 ```
-Balasan: 403 (31 ms) · 403 (34 ms) · 403 (32 ms) · 403 (34 ms)
+Balasan: 403 (33 ms) · 403 (34 ms) · 403 (35 ms) · 403 (39 ms)
 ```
 
 **WSTG-ATHN-03 — Pembatas laju bekerja pada endpoint publik**

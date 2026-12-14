@@ -23,7 +23,11 @@ import {
 
 const BAWAAN = {
   lokal: { api: 'http://localhost:4000/api', web: 'http://localhost:5173' },
-  vercel: { api: 'https://inventaris-api.vercel.app/api', web: 'https://inventaris-web.vercel.app' },
+  // Alamat diambil dari tabel "Alamat produksi" di README.md, bukan ditebak
+  // dari nama proyek Vercel. Nama proyek "inventaris-web" tidak menghasilkan
+  // inventaris-web.vercel.app — domain itu milik akun lain, dan menguji ke
+  // sana memberi hasil yang tampak sah padahal menguji situs orang lain.
+  vercel: { api: 'https://inventaris-api.vercel.app/api', web: 'https://inventaris-web-beige.vercel.app' },
 };
 
 function bacaArgumen(argv) {
