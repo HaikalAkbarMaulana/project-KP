@@ -5,7 +5,7 @@
 | Target | lokal |
 | Alamat API | `http://localhost:4000/api` |
 | Alamat Web | `http://localhost:5173` |
-| Waktu pengujian | Selasa, 15 Desember 2026 pukul 00.28 |
+| Waktu pengujian | Selasa, 15 Desember 2026 pukul 03.04 |
 | Acuan | OWASP Web Security Testing Guide v4.2 |
 | Jumlah pemeriksaan | 24 |
 
@@ -13,10 +13,10 @@
 
 | Putusan | Jumlah | Arti |
 |---|---:|---|
-| PERINGATAN | 2 | Kelemahan yang diketahui, dengan alasan atau rencana perbaikan |
+| PERINGATAN | 1 | Kelemahan yang diketahui, dengan alasan atau rencana perbaikan |
 | MANUAL | 4 | Sengaja tidak diotomatiskan, diperiksa dengan membaca kode |
-| INFO | 1 | Keterangan, bukan penilaian |
 | LULUS | 17 | Pemeriksaan terpenuhi |
+| DILEWATI | 2 | Tidak dapat dijalankan pada target ini |
 
 ## Pengumpulan Informasi
 
@@ -28,8 +28,8 @@
 
 | Kode WSTG | Pemeriksaan | Putusan | Keterangan |
 |---|---|---|---|
-| WSTG-CONF-04 | Berkas konfigurasi dan rahasia tidak dapat diunduh | **PERINGATAN** | Server pengembangan Vite menyajikan berkas proyek dari akar folder. Ini perilaku bawaan mode pengembangan dan tidak berlaku pada hasil build, tetapi menegaskan bahwa server pengembangan tidak boleh dibuka ke jaringan luar. Berkas .env sendiri tetap tidak tersaji. |
-| WSTG-CONF-02 | Source map tidak ikut diterbitkan | **INFO** | Tidak ada rujukan berkas .js pada halaman utama. |
+| WSTG-CONF-04 | Berkas konfigurasi dan rahasia tidak dapat diunduh | **LULUS** | 7 jalur berkas rahasia yang lazim dicoba semuanya tertutup. |
+| WSTG-CONF-02 | Source map tidak ikut diterbitkan | **DILEWATI** | Tidak terjangkau: fetch failed |
 | WSTG-CONF-06 | Metode HTTP berbahaya tidak diizinkan | **LULUS** | TRACE, TRACK, PUT, DELETE, dan PATCH semuanya ditolak pada endpoint yang diuji. |
 | WSTG-CONF-07 | Header keamanan terpasang | **LULUS** | Terpasang: HSTS, X-Content-Type-Options, X-Frame-Options, Referrer-Policy, Content-Security-Policy. |
 | WSTG-CONF-05 | Pemisahan lingkungan uji dan produksi | **PERINGATAN** | Backend lokal menunjuk proyek Supabase yang sama dengan yang dipakai sekolah. Tidak ada lingkungan uji terpisah, sehingga percobaan di komputer pengembang menulis ke data sungguhan. Itu pula sebabnya seluruh pemeriksaan di berkas ini dibatasi pada permintaan yang tidak mengubah data. |
@@ -64,7 +64,7 @@
 | Kode WSTG | Pemeriksaan | Putusan | Keterangan |
 |---|---|---|---|
 | WSTG-SESS-02 | API tidak menyetel cookie sesi | **LULUS** | Tidak ada cookie sama sekali — sesi memakai token Bearer, sehingga CSRF tidak berlaku pada API ini. |
-| WSTG-SESS-07 | Sesi berakhir sendiri setelah menganggur | **LULUS** | Berkas yang disajikan memuat mekanisme keluar otomatis 30 menit. |
+| WSTG-SESS-07 | Sesi berakhir sendiri setelah menganggur | **DILEWATI** | Tidak terjangkau: fetch failed |
 | WSTG-SESS-06 | Fungsi keluar membatalkan token di server | **MANUAL** | Keluar memanggil supabase.auth.signOut(), yang membatalkan refresh token di sisi Supabase — bukan sekadar menghapus keadaan di browser. Pembuktiannya perlu sesi sungguhan, jadi tidak diuji otomatis di sini agar tidak ada akun sekolah yang terganggu. |
 
 ## Validasi Masukan
@@ -93,13 +93,6 @@
 
 ```
 header server tidak dikirim
-```
-
-**WSTG-CONF-04 — Berkas konfigurasi dan rahasia tidak dapat diunduh**
-
-```
-http://localhost:5173/package.json
-http://localhost:5173/.vercel/project.json
 ```
 
 **WSTG-ATHZ-02 — Endpoint terbatas menolak permintaan tanpa token**
@@ -132,16 +125,10 @@ peminjaman: 200 (0 baris) · profil: 200 (0 baris) · log_aktivitas: 200 (0 bari
 401 permission denied untuk kolom harga_satuan/sumber_dana
 ```
 
-**WSTG-SESS-07 — Sesi berakhir sendiri setelah menganggur**
-
-```
-Ditemukan pada /src/lib/masaSesi.js
-```
-
 **WSTG-INPV-05 — Injeksi SQL tidak membuahkan galat basis data**
 
 ```
-Balasan: 404 (252 ms) · 400 (40 ms) · 404 (133 ms) · 400 (39 ms)
+Balasan: 404 (153 ms) · 400 (63 ms) · 404 (353 ms) · 400 (204 ms)
 ```
 
 **WSTG-CLNT-10 — CORS menolak asal yang tidak terdaftar**

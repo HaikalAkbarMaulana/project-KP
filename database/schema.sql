@@ -196,6 +196,11 @@ create table if not exists public.peminjaman (
   catatan_admin text,
   diproses_oleh uuid references public.profil(id) on delete set null,
 
+  -- Tebakan 4 digit yang salah pada pembatalan lewat jalur publik. Dihitung
+  -- di sini, bukan di memori proses, karena di lingkungan serverless setiap
+  -- permintaan bisa dilayani proses baru yang hitungannya masih nol.
+  percobaan_batal smallint not null default 0,
+
   dibuat_pada timestamptz not null default now(),
   diperbarui_pada timestamptz not null default now(),
 

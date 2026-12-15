@@ -5,7 +5,7 @@
 | Target | vercel |
 | Alamat API | `https://inventaris-api.vercel.app/api` |
 | Alamat Web | `https://inventaris-web-beige.vercel.app` |
-| Waktu pengujian | Selasa, 15 Desember 2026 pukul 02.41 |
+| Waktu pengujian | Selasa, 15 Desember 2026 pukul 03.04 |
 | Acuan | OWASP Web Security Testing Guide v4.2 |
 | Jumlah pemeriksaan | 24 |
 
@@ -129,7 +129,7 @@ Ditemukan pada /assets/index-BfZjJ9iT.js
 **WSTG-INPV-05 — Injeksi SQL tidak membuahkan galat basis data**
 
 ```
-Balasan: 403 (33 ms) · 403 (34 ms) · 403 (35 ms) · 403 (39 ms)
+Balasan: 403 (337 ms) · 403 (86 ms) · 403 (54 ms) · 403 (32 ms)
 ```
 
 **WSTG-ATHN-03 — Pembatas laju bekerja pada endpoint publik**

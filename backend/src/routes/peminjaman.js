@@ -43,6 +43,11 @@ const LABEL_AKSI = {
   dibatalkan: 'Membatalkan peminjaman',
 };
 
+// Pengajuan dikunci setelah lima tebakan 4 digit yang salah. Lima cukup
+// longgar bagi guru yang lupa nomor HP mana yang dipakai, tetapi membuat
+// 10.000 kemungkinan tidak lagi bisa disisir habis.
+const MAKS_PERCOBAAN_BATAL = 5;
+
 const RELASI_ALAT = 'alat:alat_id(id, nama_alat, kode_alat, foto_url)';
 const RELASI_ADMIN = 'petugas:diproses_oleh(id, nama)';
 
@@ -326,10 +331,20 @@ router.get('/lacak/:kode', batasPelacakan, async (req, res, next) => {
 
 // POST /api/peminjaman/lacak/:kode/batal — guru membatalkan sendiri (PUBLIK)
 //
-// Dibatasi lebih ketat daripada pelacakan biasa. Pembuktiannya 4 digit
-// terakhir nomor HP: ada 10.000 kemungkinan, dan dengan batas 10 percobaan
-// per jam menebaknya tidak masuk akal. Batas ini juga yang membuat kode
-// peminjaman saja tidak cukup untuk membatalkan milik orang lain.
+// Pembuktiannya 4 digit terakhir nomor HP: 10.000 kemungkinan. Angka itu
+// kecil, jadi yang menahan tebakan harus benar-benar bekerja.
+//
+// Pembatas laju per alamat IP di bawah TIDAK cukup sendirian. Hitungannya
+// disimpan di memori proses, sedangkan Vercel bebas melayani permintaan
+// berikutnya dengan proses baru yang hitungannya masih nol — terbukti saat
+// uji WSTG, ketika 26 permintaan beruntun lolos seluruhnya. Alamat IP juga
+// bukan pegangan yang kokoh.
+//
+// Karena itu penahan sebenarnya ada di basis data: kolom percobaan_batal
+// pada baris peminjaman yang bersangkutan. Hitungan itu dilihat sama oleh
+// semua proses, tidak bergantung alamat IP, dan mengunci pengajuan setelah
+// lima tebakan salah. Pembatas laju tetap dipertahankan sebagai lapis
+// pertama supaya tebakan beruntun melambat sejak awal.
 const batasPembatalan = pembatasLaju({
   jendelaMs: 60 * 60 * 1000,
   maks: 10,
@@ -349,7 +364,7 @@ router.post('/lacak/:kode/batal', batasPembatalan, async (req, res, next) => {
 
     const { data: pengajuan, error: errAmbil } = await supabaseAdmin
       .from('peminjaman')
-      .select('id, status, no_hp, nama_peminjam, alat:alat_id(nama_alat)')
+      .select('id, status, no_hp, nama_peminjam, percobaan_batal, alat:alat_id(nama_alat)')
       .eq('kode_peminjaman', kode)
       .maybeSingle();
 
@@ -365,10 +380,31 @@ router.post('/lacak/:kode/batal', batasPembatalan, async (req, res, next) => {
       );
     }
 
+    // Pengunci tebakan. Diperiksa sebelum digitnya dicocokkan, supaya
+    // pengajuan yang sudah terkunci tidak bisa ditebak lagi sama sekali.
+    if ((pengajuan.percobaan_batal ?? 0) >= MAKS_PERCOBAAN_BATAL) {
+      throw new GalatAplikasi(
+        'Pembatalan mandiri untuk pengajuan ini dikunci karena terlalu banyak percobaan yang salah. ' +
+        'Hubungi petugas lab untuk membatalkannya.',
+        403
+      );
+    }
+
     const digitAsli = (pengajuan.no_hp || '').replace(/\D/g, '').slice(-4);
     if (digitAsli !== empatDigit) {
+      // Naikkan hitungan di basis data, bukan di memori proses, supaya
+      // tebakan berikutnya tetap terhitung walau dilayani proses lain.
+      const sisa = MAKS_PERCOBAAN_BATAL - ((pengajuan.percobaan_batal ?? 0) + 1);
+      await supabaseAdmin
+        .from('peminjaman')
+        .update({ percobaan_batal: (pengajuan.percobaan_batal ?? 0) + 1 })
+        .eq('id', pengajuan.id);
+
       throw new GalatAplikasi(
-        '4 digit terakhir nomor HP tidak cocok dengan yang dipakai saat mengajukan.',
+        sisa > 0
+          ? `4 digit terakhir nomor HP tidak cocok dengan yang dipakai saat mengajukan. Sisa ${sisa} percobaan.`
+          : 'Pembatalan mandiri untuk pengajuan ini dikunci karena terlalu banyak percobaan yang salah. ' +
+            'Hubungi petugas lab untuk membatalkannya.',
         403
       );
     }
