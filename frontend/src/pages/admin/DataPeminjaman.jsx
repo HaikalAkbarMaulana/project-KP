@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   Check, X, PackageCheck, PackageOpen, Search, Download, Phone, AlertTriangle, Trash2,
-  MessageCircle, Plus, Pencil,
+  MessageCircle, Plus, Pencil, QrCode,
 } from 'lucide-react';
 
 import { api, keQuery } from '../../lib/api';
@@ -14,6 +14,7 @@ import {
 import { tautanWhatsApp } from '../../lib/whatsapp';
 import Modal from '../../components/Modal';
 import KonfirmasiHapus from '../../components/KonfirmasiHapus';
+import PemindaiQR from '../../components/PemindaiQR';
 import { Memuat, PesanGalat, PesanSukses, Kosong } from '../../components/Keadaan';
 import { ISIAN_ANGKA } from '../../lib/isianAngka';
 
@@ -422,14 +423,42 @@ function LencanaStatus({ item }) {
 }
 
 function CatatanSelisih({ item }) {
-  if (!(item.jumlah_kembali_rusak > 0 || item.jumlah_hilang > 0)) return null;
+  const adaSelisih = item.jumlah_kembali_rusak > 0 || item.jumlah_hilang > 0;
+
+  // Sisa tanggungan dihitung dari baris penggantian yang sudah tercatat,
+  // bukan disimpan sebagai angka tersendiri — angka turunan yang disimpan
+  // cepat atau lambat menyimpang dari sumbernya.
+  const sudah = { rusak: 0, hilang: 0 };
+  for (const g of item.penggantian ?? []) sudah[g.jenis] += g.jumlah;
+  const sisaGanti =
+    Math.max(0, (item.tanggungan_rusak ?? 0) - sudah.rusak) +
+    Math.max(0, (item.tanggungan_hilang ?? 0) - sudah.hilang);
+
+  if (!adaSelisih && item.status !== 'dikembalikan') return null;
+
   return (
-    <p className="mt-1 text-xs font-medium text-amber-600">
-      {[
-        item.jumlah_kembali_rusak > 0 ? `${item.jumlah_kembali_rusak} rusak` : null,
-        item.jumlah_hilang > 0 ? `${item.jumlah_hilang} hilang` : null,
-      ].filter(Boolean).join(', ')}
-    </p>
+    <div className="mt-1 space-y-0.5">
+      {adaSelisih && (
+        <p className="text-xs font-medium text-amber-600">
+          {[
+            item.jumlah_kembali_rusak > 0 ? `${item.jumlah_kembali_rusak} rusak` : null,
+            item.jumlah_hilang > 0 ? `${item.jumlah_hilang} hilang` : null,
+          ].filter(Boolean).join(', ')}
+          {sisaGanti > 0 && (
+            <span className="text-slate-500"> · {sisaGanti} menunggu pengganti</span>
+          )}
+        </p>
+      )}
+      {item.status === 'dikembalikan' && (
+        <p className="text-xs text-slate-400">
+          {item.verifikasi_kembali === 'pindai'
+            ? 'Alat diverifikasi lewat pindaian QR'
+            : item.verifikasi_kembali === 'ketik'
+              ? 'Alat diverifikasi lewat kode yang diketik'
+              : 'Tanpa verifikasi alat'}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -763,8 +792,14 @@ function FormBetulkan({ item, onTutup, onSimpan }) {
  * baru diisi bila kenyataannya berbeda.
  */
 function DialogPengembalian({ item, onTutup, onSelesai }) {
+  const [kode, setKode] = useState('');
+  const [metode, setMetode] = useState('ketik');
+  const [pindai, setPindai] = useState(false);
   const [rusak, setRusak] = useState(0);
   const [hilang, setHilang] = useState(0);
+  const [bebasRusak, setBebasRusak] = useState(0);
+  const [bebasHilang, setBebasHilang] = useState(0);
+  const [alasanBebas, setAlasanBebas] = useState('');
   const [catatan, setCatatan] = useState('');
   const [galat, setGalat] = useState('');
   const [menyimpan, setMenyimpan] = useState(false);
@@ -773,7 +808,10 @@ function DialogPengembalian({ item, onTutup, onSelesai }) {
   const penanda = item?.id ?? null;
   if (penanda !== idTerakhir) {
     setIdTerakhir(penanda);
-    setRusak(0); setHilang(0); setCatatan(''); setGalat('');
+    setKode(''); setMetode('ketik'); setPindai(false);
+    setRusak(0); setHilang(0);
+    setBebasRusak(0); setBebasHilang(0); setAlasanBebas('');
+    setCatatan(''); setGalat('');
   }
 
   if (!item) return <Modal terbuka={false} judul="" onTutup={onTutup} />;
@@ -783,6 +821,28 @@ function DialogPengembalian({ item, onTutup, onSelesai }) {
   const kembaliBaik = item.jumlah - angkaRusak - angkaHilang;
   const berlebih = kembaliBaik < 0;
 
+  // Dibatasi di sini juga, bukan hanya di peladen: mengurangi jumlah rusak
+  // setelah membebaskan sebagiannya bisa menyisakan angka pembebasan yang
+  // lebih besar daripada unit rusaknya sendiri.
+  const lepasRusak = Math.min(Number(bebasRusak) || 0, angkaRusak);
+  const lepasHilang = Math.min(Number(bebasHilang) || 0, angkaHilang);
+  const adaSelisih = angkaRusak > 0 || angkaHilang > 0;
+  const adaPembebasan = lepasRusak > 0 || lepasHilang > 0;
+  const tanggungan = (angkaRusak - lepasRusak) + (angkaHilang - lepasHilang);
+
+  const alasanKurang = adaPembebasan && !alasanBebas.trim();
+
+  function terimaPindaian(hasil) {
+    setKode(hasil);
+    setMetode('pindai');
+    setPindai(false);
+  }
+
+  function ketikKode(e) {
+    setKode(e.target.value);
+    setMetode('ketik');   // diubah manual sesudah dipindai: bukan pindaian lagi
+  }
+
   async function simpan(e) {
     e.preventDefault();
     setGalat('');
@@ -790,8 +850,14 @@ function DialogPengembalian({ item, onTutup, onSelesai }) {
     try {
       const res = await api.patch(`/peminjaman/${item.id}/status`, {
         status: 'dikembalikan',
+        ...(kode.trim()
+          ? { kode_verifikasi: kode.trim(), metode_verifikasi: metode }
+          : {}),
         jumlah_kembali_rusak: angkaRusak,
         jumlah_hilang: angkaHilang,
+        tanggungan_rusak: angkaRusak - lepasRusak,
+        tanggungan_hilang: angkaHilang - lepasHilang,
+        ...(adaPembebasan ? { alasan_bebas_ganti: alasanBebas.trim() } : {}),
         ...(catatan.trim() ? { catatan_admin: catatan.trim() } : {}),
       });
       onSelesai(res.pesan || 'Pengembalian tercatat.');
@@ -803,72 +869,156 @@ function DialogPengembalian({ item, onTutup, onSelesai }) {
   }
 
   return (
-    <Modal terbuka judul="Catat pengembalian" onTutup={onTutup} lebar="max-w-md">
-      <form onSubmit={simpan} className="space-y-4">
-        <p className="text-sm text-slate-600">
-          <strong>{item.alat?.nama_alat}</strong> sebanyak <strong>{item.jumlah} unit</strong>,
-          dipinjam {item.nama_peminjam}.
-        </p>
+    <>
+      <Modal terbuka judul="Catat pengembalian" onTutup={onTutup} lebar="max-w-md">
+        <form onSubmit={simpan} className="space-y-4">
+          <p className="text-sm text-slate-600">
+            <strong>{item.alat?.nama_alat}</strong> sebanyak <strong>{item.jumlah} unit</strong>,
+            dipinjam {item.nama_peminjam}.
+          </p>
 
-        <PesanGalat pesan={galat} />
+          <PesanGalat pesan={galat} />
 
-        <div className="grid grid-cols-2 gap-4">
-          <label className="block">
-            <span className="mb-1 block text-xs font-medium text-slate-600">Kembali rusak</span>
-            <input
-              type="number" {...ISIAN_ANGKA} min={0} max={item.jumlah} value={rusak}
-              onChange={(e) => setRusak(e.target.value)} className="input"
-            />
-          </label>
-          <label className="block">
-            <span className="mb-1 block text-xs font-medium text-slate-600">Tidak kembali / hilang</span>
-            <input
-              type="number" {...ISIAN_ANGKA} min={0} max={item.jumlah} value={hilang}
-              onChange={(e) => setHilang(e.target.value)} className="input"
-            />
-          </label>
-        </div>
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+            <span className="mb-1 block text-xs font-medium text-slate-600">
+              Verifikasi alat <span className="font-normal text-slate-400">(opsional)</span>
+            </span>
+            <div className="flex gap-2">
+              <input
+                value={kode} onChange={ketikKode} className="input flex-1"
+                placeholder="Kode alat, mis. LAB-012" maxLength={50} autoComplete="off"
+              />
+              <button
+                type="button" onClick={() => setPindai(true)}
+                className="flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-100"
+              >
+                <QrCode className="h-4 w-4" /> Pindai
+              </button>
+            </div>
+            <p className="mt-1.5 text-xs text-slate-500">
+              {kode.trim()
+                ? metode === 'pindai'
+                  ? 'Kode terbaca dari pindaian QR dan akan dicocokkan dengan alat yang dipinjam.'
+                  : 'Kode akan dicocokkan dengan alat yang dipinjam.'
+                : 'Boleh dikosongkan. Bila diisi, kode yang tidak cocok ditolak dan pengembalian ini tercatat sudah diverifikasi.'}
+            </p>
+          </div>
 
-        <div
-          className={`rounded-xl px-4 py-3 text-sm ${
-            berlebih ? 'bg-rose-50 text-rose-700' : 'bg-slate-50 text-slate-700'
-          }`}
-        >
-          {berlebih ? (
-            <>Rincian melebihi jumlah pinjaman ({item.jumlah} unit). Periksa lagi angkanya.</>
-          ) : (
-            <>
-              Kembali dalam keadaan baik: <strong>{kembaliBaik} unit</strong>
-              {angkaRusak > 0 && <> · {angkaRusak} rusak akan masuk hitungan alat rusak</>}
-              {angkaHilang > 0 && <> · {angkaHilang} hilang akan mengurangi total inventaris</>}
-            </>
+          <div className="grid grid-cols-2 gap-4">
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-slate-600">Kembali rusak</span>
+              <input
+                type="number" {...ISIAN_ANGKA} min={0} max={item.jumlah} value={rusak}
+                onChange={(e) => setRusak(e.target.value)} className="input"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-slate-600">Tidak kembali / hilang</span>
+              <input
+                type="number" {...ISIAN_ANGKA} min={0} max={item.jumlah} value={hilang}
+                onChange={(e) => setHilang(e.target.value)} className="input"
+              />
+            </label>
+          </div>
+
+          {adaSelisih && !berlebih && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-3">
+              <p className="text-xs font-semibold text-amber-900">
+                Tidak dibebankan kepada peminjam
+              </p>
+              <p className="mt-0.5 text-xs text-amber-800">
+                Isi hanya bila kerusakan bukan akibat pemakaian peminjam — misalnya
+                komputer yang memang sudah uzur. Sisanya menjadi tanggungan penggantian.
+              </p>
+              <div className="mt-2 grid grid-cols-2 gap-3">
+                <label className="block">
+                  <span className="mb-1 block text-xs text-amber-900">
+                    Dari {angkaRusak} rusak
+                  </span>
+                  <input
+                    type="number" {...ISIAN_ANGKA} min={0} max={angkaRusak}
+                    value={bebasRusak} disabled={angkaRusak === 0}
+                    onChange={(e) => setBebasRusak(e.target.value)}
+                    className="input disabled:bg-slate-100"
+                  />
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-xs text-amber-900">
+                    Dari {angkaHilang} hilang
+                  </span>
+                  <input
+                    type="number" {...ISIAN_ANGKA} min={0} max={angkaHilang}
+                    value={bebasHilang} disabled={angkaHilang === 0}
+                    onChange={(e) => setBebasHilang(e.target.value)}
+                    className="input disabled:bg-slate-100"
+                  />
+                </label>
+              </div>
+              {adaPembebasan && (
+                <label className="mt-2 block">
+                  <span className="mb-1 block text-xs text-amber-900">
+                    Alasan <span className="text-rose-500">*</span>
+                  </span>
+                  <input
+                    value={alasanBebas} maxLength={300}
+                    onChange={(e) => setAlasanBebas(e.target.value)}
+                    className="input" placeholder="Contoh: komputer sudah uzur, rusak karena usia"
+                  />
+                </label>
+              )}
+            </div>
           )}
-        </div>
 
-        <label className="block">
-          <span className="mb-1 block text-xs font-medium text-slate-600">Catatan (opsional)</span>
-          <textarea
-            rows={2} maxLength={500} value={catatan} onChange={(e) => setCatatan(e.target.value)}
-            className="input" placeholder="Contoh: satu gelas ukur pecah saat praktikum"
-          />
-        </label>
+          <div
+            className={`rounded-xl px-4 py-3 text-sm ${
+              berlebih ? 'bg-rose-50 text-rose-700' : 'bg-slate-50 text-slate-700'
+            }`}
+          >
+            {berlebih ? (
+              <>Rincian melebihi jumlah pinjaman ({item.jumlah} unit). Periksa lagi angkanya.</>
+            ) : (
+              <>
+                Kembali dalam keadaan baik: <strong>{kembaliBaik} unit</strong>
+                {angkaRusak > 0 && <> · {angkaRusak} rusak akan masuk hitungan alat rusak</>}
+                {angkaHilang > 0 && <> · {angkaHilang} hilang akan mengurangi total inventaris</>}
+                {tanggungan > 0 && (
+                  <>
+                    {' '}· <strong>{tanggungan} unit</strong> menjadi tanggungan penggantian
+                  </>
+                )}
+              </>
+            )}
+          </div>
 
-        <div className="flex justify-end gap-2 pt-1">
-          <button
-            type="button" onClick={onTutup}
-            className="rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-100"
-          >
-            Batal
-          </button>
-          <button
-            type="submit" disabled={menyimpan || berlebih}
-            className="rounded-xl bg-brand-500 px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-600 disabled:opacity-50"
-          >
-            {menyimpan ? 'Menyimpan...' : 'Simpan pengembalian'}
-          </button>
-        </div>
-      </form>
-    </Modal>
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium text-slate-600">Catatan (opsional)</span>
+            <textarea
+              rows={2} maxLength={500} value={catatan} onChange={(e) => setCatatan(e.target.value)}
+              className="input" placeholder="Contoh: satu gelas ukur pecah saat praktikum"
+            />
+          </label>
+
+          <div className="flex justify-end gap-2 pt-1">
+            <button
+              type="button" onClick={onTutup}
+              className="rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-100"
+            >
+              Batal
+            </button>
+            <button
+              type="submit" disabled={menyimpan || berlebih || alasanKurang}
+              className="rounded-xl bg-brand-500 px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-600 disabled:opacity-50"
+            >
+              {menyimpan ? 'Menyimpan...' : 'Simpan pengembalian'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <PemindaiQR
+        terbuka={pindai} onTerbaca={terimaPindaian} onTutup={() => setPindai(false)}
+      />
+    </>
   );
 }
 

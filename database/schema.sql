@@ -191,6 +191,20 @@ create table if not exists public.peminjaman (
   jumlah_kembali_rusak integer not null default 0,
   jumlah_hilang integer not null default 0,
 
+  -- Dari unit yang rusak/hilang itu, berapa yang wajib diganti peminjam.
+  -- Petugas yang menentukan: kerusakan karena alat sudah uzur -- komputer
+  -- lawas misalnya -- dibebaskan beserta alasannya, supaya peminjam tidak
+  -- menanggung kerusakan yang bukan akibat pemakaiannya.
+  tanggungan_rusak smallint not null default 0,
+  tanggungan_hilang smallint not null default 0,
+  alasan_bebas_ganti text,
+
+  -- Cara kode alat diverifikasi saat pengembalian: dipindai dari QR atau
+  -- diketik manual. Disimpan supaya terlihat mana pengembalian yang benar
+  -- benar dicocokkan dengan barangnya.
+  verifikasi_kembali text check (verifikasi_kembali is null
+    or verifikasi_kembali in ('pindai', 'ketik')),
+
   status text not null default 'pending'
     check (status in ('pending', 'disetujui', 'ditolak', 'dipinjam', 'dikembalikan', 'dibatalkan')),
   catatan_admin text,
@@ -212,6 +226,10 @@ create table if not exists public.peminjaman (
   ),
   constraint cek_tanggal_kembali_aktual check (
     tanggal_kembali_aktual is null or tanggal_kembali_aktual >= tanggal_pinjam
+  ),
+  constraint cek_tanggungan_wajar check (
+    tanggungan_rusak >= 0 and tanggungan_rusak <= jumlah_kembali_rusak
+    and tanggungan_hilang >= 0 and tanggungan_hilang <= jumlah_hilang
   )
 );
 
@@ -233,6 +251,33 @@ create table if not exists public.log_aktivitas (
 );
 
 create index if not exists idx_log_dibuat on public.log_aktivitas(dibuat_pada desc);
+
+-- ------------------------------------------------------------
+-- 7. PENGGANTIAN
+-- ------------------------------------------------------------
+-- Barang pengganti yang diserahkan peminjam atas unit rusak atau hilang.
+--
+-- Tabel tersendiri, bukan kolom pada peminjaman, karena penggantian
+-- hampir tidak pernah terjadi di hari yang sama: guru pulang dulu,
+-- membeli penggantinya, lalu kembali beberapa hari kemudian -- kadang
+-- dicicil beberapa unit. Satu peminjaman karena itu bisa punya banyak
+-- baris penggantian dengan tanggal yang berbeda.
+create table if not exists public.penggantian (
+  id uuid primary key default gen_random_uuid(),
+  peminjaman_id uuid not null references public.peminjaman(id) on delete cascade,
+  jenis text not null check (jenis in ('rusak', 'hilang')),
+  jumlah smallint not null check (jumlah > 0),
+
+  -- Wajib diisi: inilah "keterangan barang diganti" yang membedakan
+  -- penggantian dari sekadar angka berkurang.
+  keterangan text not null check (length(btrim(keterangan)) > 0),
+
+  dicatat_oleh uuid references public.profil(id) on delete set null,
+  dibuat_pada timestamptz not null default now()
+);
+
+create index if not exists idx_penggantian_peminjaman
+  on public.penggantian(peminjaman_id);
 
 -- ============================================================
 -- TRIGGER
@@ -380,7 +425,11 @@ create or replace function public.catat_pengembalian(
   p_rusak integer,
   p_hilang integer,
   p_admin uuid,
-  p_catatan text
+  p_catatan text,
+  p_tanggungan_rusak integer default null,
+  p_tanggungan_hilang integer default null,
+  p_alasan_bebas text default null,
+  p_verifikasi text default null
 )
 returns void
 language plpgsql
@@ -390,6 +439,10 @@ as $fn$
 declare
   v public.peminjaman%rowtype;
   tgl_kembali date;
+  n_rusak integer := coalesce(p_rusak, 0);
+  n_hilang integer := coalesce(p_hilang, 0);
+  t_rusak integer;
+  t_hilang integer;
 begin
   -- Dikunci agar dua petugas yang menekan tombol bersamaan tidak
   -- mengurangi stok dua kali untuk pengembalian yang sama.
@@ -401,8 +454,18 @@ begin
   if v.status <> 'dipinjam' then
     raise exception 'BUKAN_DIPINJAM';
   end if;
-  if coalesce(p_rusak, 0) + coalesce(p_hilang, 0) > v.jumlah then
+  if n_rusak + n_hilang > v.jumlah then
     raise exception 'RINCIAN_MELEBIHI';
+  end if;
+
+  -- Tanpa penyebutan, seluruh unit rusak/hilang dianggap tanggungan
+  -- peminjam. Pembebasan harus disebutkan petugas, bukan sebaliknya --
+  -- supaya kelalaian mengisi tidak diam-diam menghapus tanggungan.
+  t_rusak  := coalesce(p_tanggungan_rusak, n_rusak);
+  t_hilang := coalesce(p_tanggungan_hilang, n_hilang);
+
+  if t_rusak > n_rusak or t_hilang > n_hilang or t_rusak < 0 or t_hilang < 0 then
+    raise exception 'TANGGUNGAN_TIDAK_WAJAR';
   end if;
 
   -- Tanggal setempat (WIB), bukan UTC: antara 00:00-07:00 WIB, UTC masih
@@ -421,8 +484,12 @@ begin
   update public.peminjaman
      set status                 = 'dikembalikan',
          tanggal_kembali_aktual = coalesce(tanggal_kembali_aktual, tgl_kembali),
-         jumlah_kembali_rusak   = coalesce(p_rusak, 0),
-         jumlah_hilang          = coalesce(p_hilang, 0),
+         jumlah_kembali_rusak   = n_rusak,
+         jumlah_hilang          = n_hilang,
+         tanggungan_rusak       = t_rusak,
+         tanggungan_hilang      = t_hilang,
+         alasan_bebas_ganti     = nullif(btrim(coalesce(p_alasan_bebas, '')), ''),
+         verifikasi_kembali     = coalesce(p_verifikasi, verifikasi_kembali),
          diproses_oleh          = coalesce(p_admin, diproses_oleh),
          catatan_admin          = coalesce(nullif(p_catatan, ''), catatan_admin)
    where id = p_id;
@@ -430,8 +497,8 @@ begin
   -- Unit rusak pindah dari layak pakai ke rusak; unit hilang keluar dari
   -- inventaris sepenuhnya, jadi keduanya mengurangi jumlah_baik.
   update public.alat
-     set jumlah_baik  = jumlah_baik - (coalesce(p_rusak, 0) + coalesce(p_hilang, 0)),
-         jumlah_rusak = jumlah_rusak + coalesce(p_rusak, 0)
+     set jumlah_baik  = jumlah_baik - (n_rusak + n_hilang),
+         jumlah_rusak = jumlah_rusak + n_rusak
    where id = v.alat_id;
 end;
 $fn$;
@@ -439,7 +506,85 @@ $fn$;
 -- Hanya dipanggil backend lewat service_role, yang melewati pemeriksaan
 -- izin ini. Ditutup untuk peran lain supaya tidak terbuka sebagai endpoint
 -- RPC yang bisa dipanggil siapa pun yang sudah masuk.
-revoke all on function public.catat_pengembalian(uuid, integer, integer, uuid, text)
+revoke all on function public.catat_pengembalian(uuid, integer, integer, uuid, text,
+                                                 integer, integer, text, text)
+  from public, anon, authenticated;
+
+-- ------------------------------------------------------------
+-- Mencatat barang pengganti atas unit rusak atau hilang.
+--
+-- Satu fungsi karena menyentuh dua tabel: baris penggantian dan stok
+-- alat. Unit rusak yang diganti berpindah dari hitungan rusak ke layak
+-- pakai -- barang rusaknya diserahkan kembali kepada peminjam dan
+-- penggantinya masuk menggantikan tempatnya, jadi total tidak berubah.
+-- Unit hilang yang diganti menambah layak pakai, memulihkan inventaris
+-- yang sebelumnya berkurang.
+-- ------------------------------------------------------------
+create or replace function public.catat_penggantian(
+  p_peminjaman uuid,
+  p_jenis text,
+  p_jumlah integer,
+  p_keterangan text,
+  p_admin uuid
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $fn$
+declare
+  v public.peminjaman%rowtype;
+  wajib integer;
+  sudah integer;
+  a_rusak integer;
+begin
+  if p_jenis not in ('rusak', 'hilang') then
+    raise exception 'JENIS_TIDAK_DIKENAL';
+  end if;
+  if coalesce(p_jumlah, 0) <= 0 then
+    raise exception 'JUMLAH_TIDAK_WAJAR';
+  end if;
+  if length(btrim(coalesce(p_keterangan, ''))) = 0 then
+    raise exception 'KETERANGAN_KOSONG';
+  end if;
+
+  select * into v from public.peminjaman where id = p_peminjaman for update;
+  if not found then
+    raise exception 'TIDAK_DITEMUKAN';
+  end if;
+  if v.status <> 'dikembalikan' then
+    raise exception 'BELUM_DIKEMBALIKAN';
+  end if;
+
+  wajib := case when p_jenis = 'rusak' then v.tanggungan_rusak else v.tanggungan_hilang end;
+
+  select coalesce(sum(jumlah), 0) into sudah
+    from public.penggantian
+   where peminjaman_id = p_peminjaman and jenis = p_jenis;
+
+  if sudah + p_jumlah > wajib then
+    raise exception 'MELEBIHI_TANGGUNGAN';
+  end if;
+
+  insert into public.penggantian (peminjaman_id, jenis, jumlah, keterangan, dicatat_oleh)
+  values (p_peminjaman, p_jenis, p_jumlah, btrim(p_keterangan), p_admin);
+
+  if p_jenis = 'rusak' then
+    select jumlah_rusak into a_rusak from public.alat where id = v.alat_id for update;
+    if a_rusak < p_jumlah then
+      raise exception 'STOK_RUSAK_KURANG';
+    end if;
+    update public.alat
+       set jumlah_rusak = jumlah_rusak - p_jumlah,
+           jumlah_baik  = jumlah_baik  + p_jumlah
+     where id = v.alat_id;
+  else
+    update public.alat set jumlah_baik = jumlah_baik + p_jumlah where id = v.alat_id;
+  end if;
+end;
+$fn$;
+
+revoke all on function public.catat_penggantian(uuid, text, integer, text, uuid)
   from public, anon, authenticated;
 
 -- ============================================================
@@ -486,6 +631,7 @@ alter table public.kategori enable row level security;
 alter table public.alat enable row level security;
 alter table public.peminjaman enable row level security;
 alter table public.log_aktivitas enable row level security;
+alter table public.penggantian enable row level security;
 
 drop policy if exists "alat_select_public" on public.alat;
 drop policy if exists "alat_admin_write" on public.alat;
@@ -572,6 +718,15 @@ create policy "peminjaman_baca_sendiri" on public.peminjaman for select to authe
   using (guru_id = auth.uid());
 create policy "log_baca_admin" on public.log_aktivitas for select to authenticated
   using (public.adalah_admin());
+create policy "penggantian_baca_admin" on public.penggantian for select to authenticated
+  using (public.adalah_admin());
+-- Guru boleh melihat penggantian atas peminjamannya sendiri, supaya tahu
+-- tanggungannya sudah tercatat lunas.
+create policy "penggantian_baca_sendiri" on public.penggantian for select to authenticated
+  using (exists (
+    select 1 from public.peminjaman p
+     where p.id = penggantian.peminjaman_id and p.guru_id = auth.uid()
+  ));
 
 -- ============================================================
 -- PENYIMPANAN FOTO ALAT (Supabase Storage)

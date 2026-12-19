@@ -507,7 +507,7 @@ router.get('/', wajibAdmin, async (req, res, next) => {
 
     let query = supabaseAdmin
       .from('peminjaman')
-      .select(`*, ${RELASI_ALAT}, ${RELASI_ADMIN}`, { count: 'exact' })
+      .select(`*, ${RELASI_ALAT}, ${RELASI_ADMIN}, ${RELASI_PENGGANTIAN}`, { count: 'exact' })
       .order('dibuat_pada', { ascending: false })
       .range(dari, dari + perHalaman - 1);
 
@@ -575,7 +575,7 @@ router.patch('/:id/status', wajibAdmin, async (req, res, next) => {
 
     const { data: sekarang, error: errAmbil } = await supabaseAdmin
       .from('peminjaman')
-      .select('id, status, jumlah, alat_id, nama_peminjam, alat:alat_id(nama_alat, jumlah_tersedia)')
+      .select('id, status, jumlah, alat_id, nama_peminjam, alat:alat_id(nama_alat, kode_alat, jumlah_tersedia)')
       .eq('id', id)
       .maybeSingle();
 
@@ -645,6 +645,60 @@ router.patch('/:id/status', wajibAdmin, async (req, res, next) => {
 });
 
 /**
+ * Memeriksa bahwa barang yang dikembalikan memang barang yang dipinjam.
+ *
+ * Pemeriksaannya opsional: petugas boleh melewatinya supaya pencatatan di
+ * meja laboratorium tetap cepat, terutama saat beberapa guru mengembalikan
+ * alat bersamaan. Yang tidak opsional adalah jejaknya — setiap pengembalian
+ * menyimpan cara kodenya diverifikasi, atau kosong bila tidak diverifikasi
+ * sama sekali, sehingga terlihat mana yang benar-benar dicocokkan dengan
+ * barangnya.
+ *
+ * Kalau kodenya diisi, pencocokannya tetap ketat. Kode yang salah ditolak,
+ * bukan sekadar diberi peringatan: verifikasi yang bisa ditembus dengan
+ * menekan tombol sekali lagi sama saja dengan tidak ada.
+ *
+ * @returns 'pindai', 'ketik', atau null bila dilewati.
+ */
+async function verifikasiAlat(req, sekarang) {
+  const kode = v.teks(req.body.kode_verifikasi, 'Kode alat', { maks: 50 });
+  if (!kode) return null;
+
+  const metode = v.pilihan(req.body.metode_verifikasi, 'Metode verifikasi',
+    ['pindai', 'ketik'], { bawaan: 'ketik' });
+
+  const diketik = kode.trim().toUpperCase();
+  const seharusnya = (sekarang.alat?.kode_alat ?? '').trim().toUpperCase();
+
+  if (!seharusnya) {
+    throw galatKonflik(
+      `Alat "${sekarang.alat?.nama_alat}" belum punya kode, jadi tidak bisa ` +
+      'diverifikasi. Lengkapi kode alatnya di menu Data Inventaris, atau ' +
+      'kosongkan kolom verifikasi.'
+    );
+  }
+
+  if (diketik !== seharusnya) {
+    // Kode yang terbaca dicari namanya supaya petugas langsung tahu barang
+    // apa yang sebenarnya ada di tangannya, bukan sekadar diberi tahu
+    // "tidak cocok" lalu menebak-nebak sendiri.
+    const { data: lain } = await supabaseAdmin
+      .from('alat')
+      .select('nama_alat')
+      .ilike('kode_alat', diketik)
+      .maybeSingle();
+
+    throw galatValidasi(
+      `Kode "${kode.trim()}" ${lain ? `milik "${lain.nama_alat}"` : 'tidak terdaftar'}, ` +
+      `sedangkan yang dipinjam "${sekarang.alat.nama_alat}" ` +
+      `(${sekarang.alat.kode_alat}). Periksa kembali barangnya.`
+    );
+  }
+
+  return metode;
+}
+
+/**
  * Mencatat pengembalian beserta rincian unit yang rusak atau hilang.
  *
  * Tanpa rincian, pengembalian selalu dianggap utuh — petugas terpaksa
@@ -652,6 +706,8 @@ router.patch('/:id/status', wajibAdmin, async (req, res, next) => {
  * menyimpang dari kenyataan.
  */
 async function catatPengembalian(req, res, sekarang, catatan) {
+  const metode = await verifikasiAlat(req, sekarang);
+
   const rusak = v.bilangan(req.body.jumlah_kembali_rusak, 'Jumlah rusak', {
     min: 0, maks: sekarang.jumlah, bawaan: 0,
   });
@@ -666,12 +722,36 @@ async function catatPengembalian(req, res, sekarang, catatan) {
     );
   }
 
+  // Bawaannya seluruh unit rusak/hilang menjadi tanggungan peminjam.
+  // Pembebasan harus disebut petugas secara sadar — kerusakan karena alat
+  // sudah uzur, misalnya komputer lawas yang mati sendiri, tidak adil
+  // dibebankan kepada guru yang kebetulan memakainya terakhir.
+  const tanggunganRusak = v.bilangan(req.body.tanggungan_rusak, 'Tanggungan rusak', {
+    min: 0, maks: rusak, bawaan: rusak,
+  });
+  const tanggunganHilang = v.bilangan(req.body.tanggungan_hilang, 'Tanggungan hilang', {
+    min: 0, maks: hilang, bawaan: hilang,
+  });
+  const alasanBebas = v.teks(req.body.alasan_bebas_ganti, 'Alasan bebas ganti', { maks: 300 });
+
+  const adaPembebasan = tanggunganRusak < rusak || tanggunganHilang < hilang;
+  if (adaPembebasan && !alasanBebas) {
+    throw galatValidasi(
+      'Sebutkan alasannya bila ada unit rusak atau hilang yang tidak dibebankan ' +
+      'kepada peminjam, misalnya "komputer sudah uzur, rusak karena usia".'
+    );
+  }
+
   const { data, error } = await supabaseAdmin.rpc('catat_pengembalian', {
     p_id: sekarang.id,
     p_rusak: rusak,
     p_hilang: hilang,
     p_admin: req.admin.id,
     p_catatan: catatan,
+    p_tanggungan_rusak: tanggunganRusak,
+    p_tanggungan_hilang: tanggunganHilang,
+    p_alasan_bebas: alasanBebas,
+    p_verifikasi: metode,
   });
 
   if (error) {
@@ -681,6 +761,9 @@ async function catatPengembalian(req, res, sekarang, catatan) {
     }
     if (pesan.includes('RINCIAN_MELEBIHI')) {
       throw galatValidasi('Rincian rusak dan hilang melebihi jumlah yang dipinjam.');
+    }
+    if (pesan.includes('TANGGUNGAN_TIDAK_WAJAR')) {
+      throw galatValidasi('Jumlah tanggungan penggantian melebihi unit yang rusak atau hilang.');
     }
     if (pesan.includes('TIDAK_DITEMUKAN')) {
       throw galatTidakDitemukan('Data peminjaman tidak ditemukan.');
@@ -695,15 +778,25 @@ async function catatPengembalian(req, res, sekarang, catatan) {
     hilang > 0 ? `${hilang} hilang` : null,
   ].filter(Boolean).join(', ');
 
+  const totalTanggungan = tanggunganRusak + tanggunganHilang;
+  const catatanTanggungan = totalTanggungan > 0
+    ? ` · ${totalTanggungan} unit menunggu penggantian`
+    : '';
+
   await catatAktivitas({
     admin: req.admin,
     aksi: LABEL_AKSI.dikembalikan,
     keterangan:
       `Mencatat pengembalian "${sekarang.alat?.nama_alat}" oleh ${sekarang.nama_peminjam} ` +
-      `(${rincian})`,
+      `(${rincian}; ${
+        metode === 'pindai' ? 'kode dipindai'
+          : metode === 'ketik' ? 'kode diketik'
+            : 'tanpa verifikasi kode'
+      })` +
+      (totalTanggungan > 0 ? `, ${totalTanggungan} unit jadi tanggungan penggantian` : ''),
   });
 
-  return res.json({ data, pesan: `Pengembalian tercatat: ${rincian}.` });
+  return res.json({ data, pesan: `Pengembalian tercatat: ${rincian}.${catatanTanggungan}` });
 }
 
 // PUT /api/peminjaman/:id — membetulkan data pengajuan (ADMIN)
@@ -877,6 +970,149 @@ router.delete('/:id', wajibAdmin, async (req, res, next) => {
     });
 
     res.json({ pesan: `Pengajuan ${pengajuan.kode_peminjaman} berhasil dihapus.` });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ============================================================
+//  PENGGANTIAN BARANG RUSAK / HILANG
+// ============================================================
+//
+//  Unit yang rusak atau hilang saat pengembalian menjadi tanggungan
+//  peminjam, kecuali petugas membebaskannya. Penggantiannya dicatat
+//  terpisah karena hampir tidak pernah terjadi di hari yang sama: guru
+//  pulang dulu, membeli penggantinya, lalu kembali beberapa hari
+//  kemudian — kadang dicicil beberapa unit.
+
+const RELASI_PENGGANTIAN = 'penggantian(id, jenis, jumlah, keterangan, dibuat_pada)';
+
+/** Sisa tanggungan = yang diwajibkan dikurangi yang sudah diganti. */
+function hitungSisa(baris) {
+  const sudah = { rusak: 0, hilang: 0 };
+  for (const g of baris.penggantian ?? []) sudah[g.jenis] += g.jumlah;
+  return {
+    rusak: Math.max(0, (baris.tanggungan_rusak ?? 0) - sudah.rusak),
+    hilang: Math.max(0, (baris.tanggungan_hilang ?? 0) - sudah.hilang),
+  };
+}
+
+// GET /api/peminjaman/tanggungan — daftar penggantian yang belum lunas (ADMIN)
+router.get('/tanggungan', wajibAdmin, async (req, res, next) => {
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('peminjaman')
+      .select(
+        `id, kode_peminjaman, nama_peminjam, no_hp, jumlah, tanggal_kembali_aktual,
+         jumlah_kembali_rusak, jumlah_hilang, tanggungan_rusak, tanggungan_hilang,
+         alasan_bebas_ganti, ${RELASI_ALAT}, ${RELASI_PENGGANTIAN}`
+      )
+      .eq('status', 'dikembalikan')
+      // Hanya yang pernah dibebani tanggungan; sisanya tidak perlu diangkut
+      // dari database hanya untuk dibuang saat penyaringan di bawah.
+      .or('tanggungan_rusak.gt.0,tanggungan_hilang.gt.0')
+      .order('tanggal_kembali_aktual', { ascending: false })
+      .limit(200);
+
+    if (error) throw error;
+
+    const daftar = (data ?? [])
+      .map((b) => ({ ...b, sisa: hitungSisa(b) }))
+      .filter((b) => b.sisa.rusak > 0 || b.sisa.hilang > 0);
+
+    res.json({ data: daftar });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/peminjaman/:id/penggantian — mencatat barang pengganti (ADMIN)
+router.post('/:id/penggantian', wajibAdmin, async (req, res, next) => {
+  try {
+    const id = v.uuid(req.params.id, 'ID peminjaman', { wajib: true });
+    const jenis = v.pilihan(req.body.jenis, 'Jenis tanggungan', ['rusak', 'hilang'], {
+      wajib: true,
+    });
+    const jumlah = v.bilangan(req.body.jumlah, 'Jumlah', { wajib: true, min: 1, maks: 1000 });
+    const keterangan = v.teks(req.body.keterangan, 'Keterangan barang pengganti', {
+      wajib: true, maks: 300,
+    });
+
+    const { data: sekarang, error: errAmbil } = await supabaseAdmin
+      .from('peminjaman')
+      .select(
+        `id, status, nama_peminjam, tanggungan_rusak, tanggungan_hilang,
+         ${RELASI_ALAT}, ${RELASI_PENGGANTIAN}`
+      )
+      .eq('id', id)
+      .maybeSingle();
+
+    if (errAmbil) throw errAmbil;
+    if (!sekarang) throw galatTidakDitemukan('Data peminjaman tidak ditemukan.');
+    if (sekarang.status !== 'dikembalikan') {
+      throw galatKonflik(
+        'Penggantian hanya bisa dicatat setelah alatnya dikembalikan dan ' +
+        'kerusakannya tercatat.'
+      );
+    }
+
+    const sisa = hitungSisa(sekarang);
+    if (sisa[jenis] <= 0) {
+      throw galatKonflik(
+        `Tidak ada tanggungan ${jenis} yang tersisa pada pengajuan ini.`
+      );
+    }
+    if (jumlah > sisa[jenis]) {
+      throw galatValidasi(
+        `Sisa tanggungan ${jenis} tinggal ${sisa[jenis]} unit, ` +
+        `sedangkan yang dicatat ${jumlah} unit.`
+      );
+    }
+
+    const { error } = await supabaseAdmin.rpc('catat_penggantian', {
+      p_peminjaman: id,
+      p_jenis: jenis,
+      p_jumlah: jumlah,
+      p_keterangan: keterangan,
+      p_admin: req.admin.id,
+    });
+
+    if (error) {
+      const pesan = error.message || '';
+      if (pesan.includes('MELEBIHI_TANGGUNGAN')) {
+        throw galatKonflik(
+          'Tanggungan ini baru saja dilunasi petugas lain. Segarkan halaman lalu ulangi.'
+        );
+      }
+      if (pesan.includes('BELUM_DIKEMBALIKAN')) {
+        throw galatKonflik('Alatnya belum tercatat dikembalikan.');
+      }
+      if (pesan.includes('STOK_RUSAK_KURANG')) {
+        throw galatKonflik(
+          'Hitungan unit rusak pada data alat lebih kecil daripada yang hendak diganti. ' +
+          'Periksa data alatnya lebih dulu.'
+        );
+      }
+      if (pesan.includes('TIDAK_DITEMUKAN')) {
+        throw galatTidakDitemukan('Data peminjaman tidak ditemukan.');
+      }
+      throw error;
+    }
+
+    await catatAktivitas({
+      admin: req.admin,
+      aksi: 'Mencatat penggantian barang',
+      keterangan:
+        `Menerima ${jumlah} unit pengganti "${sekarang.alat?.nama_alat}" ` +
+        `(${jenis}) dari ${sekarang.nama_peminjam} — ${keterangan}`,
+    });
+
+    const sisaBaru = sisa[jenis] - jumlah;
+    res.status(201).json({
+      pesan: sisaBaru > 0
+        ? `Penggantian tercatat. Sisa tanggungan ${jenis}: ${sisaBaru} unit.`
+        : `Penggantian tercatat. Tanggungan ${jenis} sudah lunas.`,
+    });
   } catch (err) {
     next(err);
   }
