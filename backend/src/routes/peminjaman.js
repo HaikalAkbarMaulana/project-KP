@@ -734,6 +734,14 @@ async function catatPengembalian(req, res, sekarang, catatan) {
   });
   const alasanBebas = v.teks(req.body.alasan_bebas_ganti, 'Alasan bebas ganti', { maks: 300 });
 
+  // Pembebasan tanggungan dan "tidak layak pakai" bukan hal yang sama.
+  // Alat yang rusak karena pemakaian wajar tetap masuk rusak meski tidak
+  // ditagihkan — ia masih pantas diperbaiki. Yang dibebaskan karena alatnya
+  // memang sudah uzur masuk tidak layak pakai, dan dari sanalah petugas
+  // menyusun usulan penghapusan aset.
+  const kondisiBebas = v.pilihan(req.body.kondisi_bebas, 'Kondisi unit yang dibebaskan',
+    ['rusak', 'tidak_layak'], { bawaan: 'rusak' });
+
   const adaPembebasan = tanggunganRusak < rusak || tanggunganHilang < hilang;
   if (adaPembebasan && !alasanBebas) {
     throw galatValidasi(
@@ -752,6 +760,7 @@ async function catatPengembalian(req, res, sekarang, catatan) {
     p_tanggungan_hilang: tanggunganHilang,
     p_alasan_bebas: alasanBebas,
     p_verifikasi: metode,
+    p_kondisi_bebas: kondisiBebas,
   });
 
   if (error) {
@@ -764,6 +773,9 @@ async function catatPengembalian(req, res, sekarang, catatan) {
     }
     if (pesan.includes('TANGGUNGAN_TIDAK_WAJAR')) {
       throw galatValidasi('Jumlah tanggungan penggantian melebihi unit yang rusak atau hilang.');
+    }
+    if (pesan.includes('KONDISI_TIDAK_DIKENAL')) {
+      throw galatValidasi('Kondisi unit yang dibebaskan tidak dikenal.');
     }
     if (pesan.includes('TIDAK_DITEMUKAN')) {
       throw galatTidakDitemukan('Data peminjaman tidak ditemukan.');
@@ -783,6 +795,11 @@ async function catatPengembalian(req, res, sekarang, catatan) {
     ? ` · ${totalTanggungan} unit menunggu penggantian`
     : '';
 
+  const keTidakLayak = kondisiBebas === 'tidak_layak' ? rusak - tanggunganRusak : 0;
+  const catatanKondisi = keTidakLayak > 0
+    ? ` · ${keTidakLayak} unit dicatat tidak layak pakai`
+    : '';
+
   await catatAktivitas({
     admin: req.admin,
     aksi: LABEL_AKSI.dikembalikan,
@@ -793,10 +810,14 @@ async function catatPengembalian(req, res, sekarang, catatan) {
           : metode === 'ketik' ? 'kode diketik'
             : 'tanpa verifikasi kode'
       })` +
-      (totalTanggungan > 0 ? `, ${totalTanggungan} unit jadi tanggungan penggantian` : ''),
+      (totalTanggungan > 0 ? `, ${totalTanggungan} unit jadi tanggungan penggantian` : '') +
+      (keTidakLayak > 0 ? `, ${keTidakLayak} unit dicatat tidak layak pakai` : ''),
   });
 
-  return res.json({ data, pesan: `Pengembalian tercatat: ${rincian}.${catatanTanggungan}` });
+  return res.json({
+    data,
+    pesan: `Pengembalian tercatat: ${rincian}.${catatanTanggungan}${catatanKondisi}`,
+  });
 }
 
 // PUT /api/peminjaman/:id — membetulkan data pengajuan (ADMIN)

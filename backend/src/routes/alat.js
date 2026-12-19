@@ -22,7 +22,7 @@ const RELASI = 'kategori:kategori_id(id, nama_kategori), ruangan:ruangan_id(id, 
 // sumber dana — itu data administrasi aset yang tidak perlu dilihat umum.
 const KOLOM_PUBLIK = `
   id, kode_alat, nama_alat, kategori_id, ruangan_id,
-  jumlah_baik, jumlah_rusak, jumlah_total, jumlah_tersedia,
+  jumlah_baik, jumlah_rusak, jumlah_tidak_layak, jumlah_total, jumlah_tersedia,
   merk_tipe, boleh_dipinjam, foto_url, deskripsi, ${RELASI}
 `;
 
@@ -54,6 +54,9 @@ function susunPayloadAlat(body, { untukPembuatan }) {
       wajib: untukPembuatan, min: 0, maks: 100_000,
     }),
     jumlah_rusak: v.bilangan(body.jumlah_rusak, 'Jumlah rusak', {
+      min: 0, maks: 100_000, bawaan: untukPembuatan ? 0 : undefined,
+    }),
+    jumlah_tidak_layak: v.bilangan(body.jumlah_tidak_layak, 'Jumlah tidak layak pakai', {
       min: 0, maks: 100_000, bawaan: untukPembuatan ? 0 : undefined,
     }),
     merk_tipe: v.teks(body.merk_tipe, 'Merk / tipe', { maks: 120 }),
@@ -94,10 +97,13 @@ router.get('/', kenaliAdmin, async (req, res, next) => {
     const ruanganId = v.uuid(req.query.ruangan_id, 'Ruangan');
     if (ruanganId) query = query.eq('ruangan_id', ruanganId);
 
-    const ketersediaan = v.pilihan(req.query.ketersediaan, 'Ketersediaan', ['tersedia', 'habis', 'rusak']);
+    const ketersediaan = v.pilihan(req.query.ketersediaan, 'Ketersediaan',
+      ['tersedia', 'habis', 'rusak', 'tidak_layak']);
     if (ketersediaan === 'tersedia') query = query.gt('jumlah_tersedia', 0);
     if (ketersediaan === 'habis') query = query.eq('jumlah_tersedia', 0);
     if (ketersediaan === 'rusak') query = query.gt('jumlah_rusak', 0);
+    // Penyaring ini yang dipakai petugas menyusun usulan penghapusan aset.
+    if (ketersediaan === 'tidak_layak') query = query.gt('jumlah_tidak_layak', 0);
 
     const { data, error, count } = await query;
 

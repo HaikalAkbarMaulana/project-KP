@@ -129,6 +129,7 @@ router.get('/inventaris.csv', wajibAdmin, async (req, res, next) => {
       a.ruangan?.nama_ruangan,
       a.jumlah_baik,
       a.jumlah_rusak,
+      a.jumlah_tidak_layak,
       a.jumlah_dipinjam,
       a.jumlah_total,
       a.jumlah_tersedia,
@@ -146,7 +147,7 @@ router.get('/inventaris.csv', wajibAdmin, async (req, res, next) => {
     kirimCsv(res, 'inventaris-lab', susunCsv(
       [
         'No', 'Kode Alat', 'Nama Alat', 'Merk/Tipe', 'Nomor Seri', 'Kategori', 'Ruangan',
-        'Jumlah Baik', 'Jumlah Rusak', 'Sedang Dipinjam', 'Jumlah Total', 'Tersedia',
+        'Jumlah Baik', 'Jumlah Rusak', 'Tidak Layak Pakai', 'Sedang Dipinjam', 'Jumlah Total', 'Tersedia',
         'Tahun Perolehan', 'Sumber Dana', 'Harga Satuan', 'Nilai Total', 'Boleh Dipinjam', 'Keterangan',
       ],
       baris

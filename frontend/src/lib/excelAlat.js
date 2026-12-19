@@ -8,7 +8,7 @@
 
 export const KOLOM = [
   'Kode Alat', 'Nama Alat', 'Kategori', 'Ruangan',
-  'Jumlah Baik', 'Jumlah Rusak', 'Merk/Tipe', 'Nomor Seri',
+  'Jumlah Baik', 'Jumlah Rusak', 'Tidak Layak Pakai', 'Merk/Tipe', 'Nomor Seri',
   'Tahun Perolehan', 'Sumber Dana', 'Harga Satuan', 'Boleh Dipinjam', 'Deskripsi',
 ];
 
@@ -18,9 +18,10 @@ export const KOLOM_WAJIB = ['Kode Alat', 'Nama Alat', 'Jumlah Baik'];
 export const SUMBER_DANA = ['BOS', 'APBD', 'APBN', 'Hibah', 'Komite', 'Lainnya'];
 
 export const CONTOH = [
-  ['IPA-010', 'Gelas Ukur 100 ml', 'Alat Gelas & Bahan', 'Lab IPA', 12, 0, 'Pyrex', '', 2023, 'BOS', 45000, 'Ya', 'Untuk praktikum pengukuran volume'],
-  ['KOM-010', 'Proyektor Mini', 'Perangkat Komputer', 'Lab Komputer', 2, 1, 'Epson EB-X51', 'SN-99812', 2022, 'APBD', 5200000, 'Ya', ''],
-  ['MEB-001', 'Meja Praktikum', 'Mebelair Lab', 'Lab IPA', 20, 0, '', '', 2019, 'Komite', '', 'Tidak', 'Tidak dipinjamkan keluar lab'],
+  ['IPA-010', 'Gelas Ukur 100 ml', 'Alat Gelas & Bahan', 'Lab IPA', 12, 0, 0, 'Pyrex', '', 2023, 'BOS', 45000, 'Ya', 'Untuk praktikum pengukuran volume'],
+  ['KOM-010', 'Proyektor Mini', 'Perangkat Komputer', 'Lab Komputer', 2, 1, 0, 'Epson EB-X51', 'SN-99812', 2022, 'APBD', 5200000, 'Ya', ''],
+  ['KOM-011', 'Komputer Desktop Lama', 'Perangkat Komputer', 'Lab Komputer', 0, 0, 5, '', '', 2012, 'APBD', '', 'Tidak', 'Spesifikasi tidak lagi memenuhi kebutuhan praktikum'],
+  ['MEB-001', 'Meja Praktikum', 'Mebelair Lab', 'Lab IPA', 20, 0, 0, '', '', 2019, 'Komite', '', 'Tidak', 'Tidak dipinjamkan keluar lab'],
 ];
 
 /** Penulisan judul kolom yang diterima, supaya daftar lama sekolah tetap terbaca. */
@@ -31,6 +32,9 @@ const SINONIM = {
   ruangan: ['ruangan', 'ruang', 'lokasi', 'tempat'],
   jumlah_baik: ['jumlah baik', 'jumlah layak pakai', 'layak pakai', 'baik', 'jumlah'],
   jumlah_rusak: ['jumlah rusak', 'rusak'],
+  jumlah_tidak_layak: [
+    'tidak layak pakai', 'jumlah tidak layak pakai', 'tidak layak', 'jumlah tidak layak',
+  ],
   merk_tipe: ['merk/tipe', 'merk', 'merek', 'tipe', 'merk tipe', 'merek/tipe'],
   nomor_seri: ['nomor seri', 'no seri', 'no. seri', 'serial', 'sn'],
   tahun_perolehan: ['tahun perolehan', 'tahun', 'tahun pengadaan'],
@@ -97,6 +101,7 @@ export function bacaBarisAlat(mentah) {
         ruangan: teks(ambilKolom(r, 'ruangan')),
         jumlah_baik: angka(ambilKolom(r, 'jumlah_baik')) ?? 0,
         jumlah_rusak: angka(ambilKolom(r, 'jumlah_rusak')) ?? 0,
+        jumlah_tidak_layak: angka(ambilKolom(r, 'jumlah_tidak_layak')) ?? 0,
         merk_tipe: teks(ambilKolom(r, 'merk_tipe')) || null,
         nomor_seri: teks(ambilKolom(r, 'nomor_seri')) || null,
         tahun_perolehan: angka(ambilKolom(r, 'tahun_perolehan')),

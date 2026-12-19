@@ -79,6 +79,14 @@ export default function DetailAlat() {
               label="Rusak"
               nilai={<span className={alat.jumlah_rusak > 0 ? 'text-amber-600' : ''}>{alat.jumlah_rusak}</span>}
             />
+            <Rincian
+              label="Tidak layak pakai"
+              nilai={
+                <span className={alat.jumlah_tidak_layak > 0 ? 'text-slate-600' : ''}>
+                  {alat.jumlah_tidak_layak}
+                </span>
+              }
+            />
           </dl>
         </div>
 

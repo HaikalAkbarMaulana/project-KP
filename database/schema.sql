@@ -125,10 +125,24 @@ create table if not exists public.alat (
   kategori_id uuid references public.kategori(id) on delete set null,
   ruangan_id uuid references public.ruangan(id) on delete set null,
 
+  -- Tiga kondisi alat, dibedakan oleh tindak lanjutnya, bukan oleh rasa:
+  --   baik             -> boleh dipinjamkan
+  --   rusak            -> diperbaiki, atau diganti peminjam
+  --   tidak layak pakai -> tidak diperbaiki, tidak ditagihkan, diusulkan
+  --                        penghapusan aset. Komputer yang spesifikasinya
+  --                        sudah ketinggalan masuk sini: ia menyala, hanya
+  --                        tidak sanggup lagi dipakai praktikum.
   jumlah_baik integer not null default 1 check (jumlah_baik >= 0),
   jumlah_rusak integer not null default 0 check (jumlah_rusak >= 0),
+  jumlah_tidak_layak integer not null default 0 check (jumlah_tidak_layak >= 0),
   jumlah_dipinjam integer not null default 0 check (jumlah_dipinjam >= 0),
-  jumlah_total integer generated always as (jumlah_baik + jumlah_rusak) stored,
+
+  -- Unit tidak layak pakai masih ada di ruangan dan masih tercatat pada Kartu
+  -- Inventaris Barang, jadi ia tetap dihitung sebagai aset — kalau tidak,
+  -- rekapitulasi tidak lagi cocok dengan buku inventaris. Sebaliknya ia tidak
+  -- pernah masuk jumlah_tersedia: hanya unit baik yang boleh dipinjam.
+  jumlah_total integer
+    generated always as (jumlah_baik + jumlah_rusak + jumlah_tidak_layak) stored,
   jumlah_tersedia integer generated always as (jumlah_baik - jumlah_dipinjam) stored,
 
   -- Kolom administrasi inventaris sekolah (Buku Inventaris Barang)
@@ -429,7 +443,8 @@ create or replace function public.catat_pengembalian(
   p_tanggungan_rusak integer default null,
   p_tanggungan_hilang integer default null,
   p_alasan_bebas text default null,
-  p_verifikasi text default null
+  p_verifikasi text default null,
+  p_kondisi_bebas text default null
 )
 returns void
 language plpgsql
@@ -443,6 +458,8 @@ declare
   n_hilang integer := coalesce(p_hilang, 0);
   t_rusak integer;
   t_hilang integer;
+  kondisi text;
+  ke_tidak_layak integer;
 begin
   -- Dikunci agar dua petugas yang menekan tombol bersamaan tidak
   -- mengurangi stok dua kali untuk pengembalian yang sama.
@@ -467,6 +484,20 @@ begin
   if t_rusak > n_rusak or t_hilang > n_hilang or t_rusak < 0 or t_hilang < 0 then
     raise exception 'TANGGUNGAN_TIDAK_WAJAR';
   end if;
+
+  -- Pembebasan tanggungan dan "tidak layak pakai" bukan hal yang sama, jadi
+  -- petugas yang menentukan. Unit yang rusak karena pemakaian wajar tetap
+  -- masuk rusak meski tidak ditagihkan -- ia masih pantas diperbaiki. Unit
+  -- yang dibebaskan karena alatnya memang sudah uzur masuk tidak layak pakai.
+  kondisi := coalesce(nullif(btrim(coalesce(p_kondisi_bebas, '')), ''), 'rusak');
+  if kondisi not in ('rusak', 'tidak_layak') then
+    raise exception 'KONDISI_TIDAK_DIKENAL';
+  end if;
+
+  -- Hanya unit yang DIBEBASKAN yang boleh pindah ke tidak layak pakai. Unit
+  -- yang tetap ditagihkan harus berada di jumlah_rusak, karena di sanalah
+  -- catat_penggantian mengambilnya saat barang pengganti datang.
+  ke_tidak_layak := case when kondisi = 'tidak_layak' then n_rusak - t_rusak else 0 end;
 
   -- Tanggal setempat (WIB), bukan UTC: antara 00:00-07:00 WIB, UTC masih
   -- menyebut tanggal kemarin.
@@ -494,11 +525,13 @@ begin
          catatan_admin          = coalesce(nullif(p_catatan, ''), catatan_admin)
    where id = p_id;
 
-  -- Unit rusak pindah dari layak pakai ke rusak; unit hilang keluar dari
-  -- inventaris sepenuhnya, jadi keduanya mengurangi jumlah_baik.
+  -- Unit rusak pindah dari layak pakai ke rusak atau tidak layak pakai; unit
+  -- hilang keluar dari inventaris sepenuhnya, jadi keduanya mengurangi
+  -- jumlah_baik.
   update public.alat
-     set jumlah_baik  = jumlah_baik - (n_rusak + n_hilang),
-         jumlah_rusak = jumlah_rusak + n_rusak
+     set jumlah_baik        = jumlah_baik - (n_rusak + n_hilang),
+         jumlah_rusak       = jumlah_rusak + (n_rusak - ke_tidak_layak),
+         jumlah_tidak_layak = jumlah_tidak_layak + ke_tidak_layak
    where id = v.alat_id;
 end;
 $fn$;
@@ -507,7 +540,7 @@ $fn$;
 -- izin ini. Ditutup untuk peran lain supaya tidak terbuka sebagai endpoint
 -- RPC yang bisa dipanggil siapa pun yang sudah masuk.
 revoke all on function public.catat_pengembalian(uuid, integer, integer, uuid, text,
-                                                 integer, integer, text, text)
+                                                 integer, integer, text, text, text)
   from public, anon, authenticated;
 
 -- ------------------------------------------------------------
@@ -684,7 +717,7 @@ revoke select on public.alat from anon, authenticated;
 -- "kolom publik" dan keduanya tidak bisa berbeda diam-diam.
 grant select (
   id, kode_alat, nama_alat, kategori_id, ruangan_id,
-  jumlah_baik, jumlah_rusak, jumlah_total, jumlah_tersedia,
+  jumlah_baik, jumlah_rusak, jumlah_tidak_layak, jumlah_total, jumlah_tersedia,
   merk_tipe, boleh_dipinjam, foto_url, deskripsi
 ) on public.alat to anon, authenticated;
 create policy "alat_tulis_admin" on public.alat for all to authenticated

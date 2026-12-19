@@ -800,6 +800,7 @@ function DialogPengembalian({ item, onTutup, onSelesai }) {
   const [bebasRusak, setBebasRusak] = useState(0);
   const [bebasHilang, setBebasHilang] = useState(0);
   const [alasanBebas, setAlasanBebas] = useState('');
+  const [kondisiBebas, setKondisiBebas] = useState('rusak');
   const [catatan, setCatatan] = useState('');
   const [galat, setGalat] = useState('');
   const [menyimpan, setMenyimpan] = useState(false);
@@ -857,7 +858,9 @@ function DialogPengembalian({ item, onTutup, onSelesai }) {
         jumlah_hilang: angkaHilang,
         tanggungan_rusak: angkaRusak - lepasRusak,
         tanggungan_hilang: angkaHilang - lepasHilang,
-        ...(adaPembebasan ? { alasan_bebas_ganti: alasanBebas.trim() } : {}),
+        ...(adaPembebasan
+          ? { alasan_bebas_ganti: alasanBebas.trim(), kondisi_bebas: kondisiBebas }
+          : {}),
         ...(catatan.trim() ? { catatan_admin: catatan.trim() } : {}),
       });
       onSelesai(res.pesan || 'Pengembalian tercatat.');
@@ -955,16 +958,35 @@ function DialogPengembalian({ item, onTutup, onSelesai }) {
                 </label>
               </div>
               {adaPembebasan && (
-                <label className="mt-2 block">
-                  <span className="mb-1 block text-xs text-amber-900">
-                    Alasan <span className="text-rose-500">*</span>
-                  </span>
-                  <input
-                    value={alasanBebas} maxLength={300}
-                    onChange={(e) => setAlasanBebas(e.target.value)}
-                    className="input" placeholder="Contoh: komputer sudah uzur, rusak karena usia"
-                  />
-                </label>
+                <>
+                  <label className="mt-2 block">
+                    <span className="mb-1 block text-xs text-amber-900">
+                      Alasan <span className="text-rose-500">*</span>
+                    </span>
+                    <input
+                      value={alasanBebas} maxLength={300}
+                      onChange={(e) => setAlasanBebas(e.target.value)}
+                      className="input" placeholder="Contoh: komputer sudah uzur, rusak karena usia"
+                    />
+                  </label>
+                  {lepasRusak > 0 && (
+                    <label className="mt-2 block">
+                      <span className="mb-1 block text-xs text-amber-900">
+                        {lepasRusak} unit rusak yang dibebaskan dicatat sebagai
+                      </span>
+                      <select
+                        value={kondisiBebas}
+                        onChange={(e) => setKondisiBebas(e.target.value)}
+                        className="input"
+                      >
+                        <option value="rusak">Rusak — masih pantas diperbaiki</option>
+                        <option value="tidak_layak">
+                          Tidak layak pakai — diusulkan penghapusan
+                        </option>
+                      </select>
+                    </label>
+                  )}
+                </>
               )}
             </div>
           )}

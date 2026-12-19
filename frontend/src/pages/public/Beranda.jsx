@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Search, Beaker, MapPin, Boxes, PackageSearch, Wrench } from 'lucide-react';
+import { Search, Beaker, MapPin, Boxes, PackageSearch, Wrench, Archive } from 'lucide-react';
 
 import { useAmbilData } from '../../hooks/useAmbilData';
 import { useTundaNilai } from '../../hooks/useTundaNilai';
@@ -137,6 +137,8 @@ export default function Beranda() {
             <option value="">Semua ketersediaan</option>
             <option value="tersedia">Tersedia sekarang</option>
             <option value="habis">Sedang tidak tersedia</option>
+            <option value="rusak">Ada yang rusak</option>
+            <option value="tidak_layak">Ada yang tidak layak pakai</option>
           </select>
         </div>
 
@@ -245,6 +247,11 @@ function KartuAlat({ alat }) {
       {alat.jumlah_rusak > 0 && (
         <p className="mt-2 flex items-center gap-1 text-xs text-amber-600">
           <Wrench size={12} /> {alat.jumlah_rusak} unit rusak
+        </p>
+      )}
+      {alat.jumlah_tidak_layak > 0 && (
+        <p className="mt-1 flex items-center gap-1 text-xs text-slate-500">
+          <Archive size={12} /> {alat.jumlah_tidak_layak} unit tidak layak pakai
         </p>
       )}
     </Link>

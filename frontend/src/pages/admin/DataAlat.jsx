@@ -20,7 +20,7 @@ const PER_HALAMAN = 25;
 
 const FORM_KOSONG = {
   kode_alat: '', nama_alat: '', kategori_id: '', ruangan_id: '',
-  jumlah_baik: 1, jumlah_rusak: 0,
+  jumlah_baik: 1, jumlah_rusak: 0, jumlah_tidak_layak: 0,
   merk_tipe: '', nomor_seri: '', tahun_perolehan: '', sumber_dana: '', harga_satuan: '',
   boleh_dipinjam: true, deskripsi: '',
 };
@@ -29,6 +29,7 @@ export default function DataAlat() {
   const [pencarian, setPencarian] = useState('');
   const [kategoriDipilih, setKategoriDipilih] = useState('');
   const [ruanganDipilih, setRuanganDipilih] = useState('');
+  const [kondisiDipilih, setKondisiDipilih] = useState('');
   const [halaman, setHalaman] = useState(1);
 
   const [formTerbuka, setFormTerbuka] = useState(false);
@@ -47,10 +48,11 @@ export default function DataAlat() {
       q: kataKunci,
       kategori_id: kategoriDipilih,
       ruangan_id: ruanganDipilih,
+      ketersediaan: kondisiDipilih,
       halaman,
       per_halaman: PER_HALAMAN,
     })}`,
-    [kataKunci, kategoriDipilih, ruanganDipilih, halaman]
+    [kataKunci, kategoriDipilih, ruanganDipilih, kondisiDipilih, halaman]
   );
 
   const { data, memuat, galat, muatUlang } = useAmbilData(pathAlat);
@@ -136,6 +138,17 @@ export default function DataAlat() {
             <option key={r.id} value={r.id}>{r.nama_ruangan}</option>
           ))}
         </select>
+        <select
+          value={kondisiDipilih}
+          onChange={(e) => { setKondisiDipilih(e.target.value); setHalaman(1); }}
+          aria-label="Saring kondisi alat" className="input"
+        >
+          <option value="">Semua kondisi</option>
+          <option value="tersedia">Ada yang tersedia</option>
+          <option value="habis">Tidak ada yang tersedia</option>
+          <option value="rusak">Ada yang rusak</option>
+          <option value="tidak_layak">Ada yang tidak layak pakai</option>
+        </select>
       </div>
 
       <PesanGalat pesan={galat} onCobaLagi={muatUlang} />
@@ -204,6 +217,7 @@ export default function DataAlat() {
           { kunci: 'ruangan', label: 'Ruangan' },
           { kunci: 'jumlah_baik', label: 'Baik' },
           { kunci: 'jumlah_rusak', label: 'Rusak' },
+          { kunci: 'jumlah_tidak_layak', label: 'Tidak layak' },
           { kunci: 'boleh_dipinjam', label: 'Dipinjamkan', tampil: (v) => (v ? 'Ya' : 'Tidak') },
         ]}
         petunjuk={
@@ -248,6 +262,7 @@ function TabelAlat({ daftar, onEdit, onHapus }) {
             <th className="px-5 py-3">Ruangan</th>
             <th className="px-5 py-3 text-center">Baik</th>
             <th className="px-5 py-3 text-center">Rusak</th>
+            <th className="px-5 py-3 text-center">Tidak layak</th>
             <th className="px-5 py-3 text-center">Dipinjam</th>
             <th className="px-5 py-3 text-center">Tersedia</th>
             <th className="px-5 py-3 text-right">Aksi</th>
@@ -273,6 +288,9 @@ function TabelAlat({ daftar, onEdit, onHapus }) {
               <td className="px-5 py-3 text-center text-slate-600">{alat.jumlah_baik}</td>
               <td className={`px-5 py-3 text-center ${alat.jumlah_rusak > 0 ? 'font-semibold text-amber-600' : 'text-slate-400'}`}>
                 {alat.jumlah_rusak}
+              </td>
+              <td className={`px-5 py-3 text-center ${alat.jumlah_tidak_layak > 0 ? 'font-semibold text-slate-600' : 'text-slate-400'}`}>
+                {alat.jumlah_tidak_layak}
               </td>
               <td className="px-5 py-3 text-center text-slate-600">{alat.jumlah_dipinjam}</td>
               <td className="px-5 py-3 text-center">
@@ -366,6 +384,7 @@ function FormAlat({ terbuka, alat, kategori, ruangan, onTutup, onSimpan }) {
       ...form,
       jumlah_baik: Number(form.jumlah_baik),
       jumlah_rusak: Number(form.jumlah_rusak),
+      jumlah_tidak_layak: Number(form.jumlah_tidak_layak),
       tahun_perolehan: form.tahun_perolehan === '' ? null : Number(form.tahun_perolehan),
       harga_satuan: form.harga_satuan === '' ? null : Number(form.harga_satuan),
     };
@@ -385,7 +404,9 @@ function FormAlat({ terbuka, alat, kategori, ruangan, onTutup, onSimpan }) {
     }
   }
 
-  const totalUnit = (Number(form.jumlah_baik) || 0) + (Number(form.jumlah_rusak) || 0);
+  const totalUnit = (Number(form.jumlah_baik) || 0)
+    + (Number(form.jumlah_rusak) || 0)
+    + (Number(form.jumlah_tidak_layak) || 0);
 
   return (
     <Modal
@@ -431,7 +452,7 @@ function FormAlat({ terbuka, alat, kategori, ruangan, onTutup, onSimpan }) {
 
         <fieldset className="rounded-xl border border-slate-200 p-4">
           <legend className="px-1 text-xs font-semibold text-slate-600">Jumlah unit</legend>
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-4">
             <Isian label="Layak pakai" wajib>
               <input
                 required type="number" {...ISIAN_ANGKA} min={0} value={form.jumlah_baik}
@@ -442,6 +463,12 @@ function FormAlat({ terbuka, alat, kategori, ruangan, onTutup, onSimpan }) {
               <input
                 type="number" {...ISIAN_ANGKA} min={0} value={form.jumlah_rusak}
                 onChange={ubah('jumlah_rusak')} className="input"
+              />
+            </Isian>
+            <Isian label="Tidak layak pakai">
+              <input
+                type="number" {...ISIAN_ANGKA} min={0} value={form.jumlah_tidak_layak}
+                onChange={ubah('jumlah_tidak_layak')} className="input"
               />
             </Isian>
             <div className="flex flex-col justify-end pb-2">
