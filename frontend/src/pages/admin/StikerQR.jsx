@@ -45,8 +45,12 @@ export default function StikerQR() {
             .filter((a) => a.kode_alat)
             .map(async (a) => ({
               ...a,
-              svg: await QRCode.toString(a.kode_alat, {
-                type: 'svg', margin: 0, errorCorrectionLevel: 'M',
+              // PNG lewat toDataURL, bukan SVG lewat toString. Menyisipkan SVG
+              // menuntut dangerouslySetInnerHTML, dan tidak adanya innerHTML di
+              // seluruh frontend inilah yang menutup jalur pencurian token lewat
+              // XSS. Satu gambar tidak sepadan dengan melepas sifat itu.
+              gambar: await QRCode.toDataURL(a.kode_alat, {
+                margin: 0, errorCorrectionLevel: 'M', width: 256,
               }),
             }))
         );
