@@ -1149,6 +1149,13 @@ function FormCatatPeminjaman({ terbuka, onTutup, onSimpan }) {
     }));
   }
 
+  // Memilih dari daftar memakai jalur yang sama dengan mengetik nama persis,
+  // jadi hanya ada satu tempat yang mengisi NIP, mapel, dan nomor HP.
+  function pilihGuru(e) {
+    if (!e.target.value) return;
+    ubahNama(e);
+  }
+
   async function simpan(e) {
     e.preventDefault();
     // Kode boleh menunjuk alat yang stoknya habis atau yang memang tidak
@@ -1248,17 +1255,37 @@ function FormCatatPeminjaman({ terbuka, onTutup, onSimpan }) {
         </IsianCatat>
 
         <div className="grid gap-4 sm:grid-cols-2">
+          {/*
+            Dulu di sini <datalist>. Di peramban ponsel dukungannya buruk --
+            di iOS sering tidak muncul sama sekali, dan di Android baru
+            tampil setelah mengetik, bukan saat kolomnya ditekan. Petugas
+            yang mencatat dari ponsel jadi tidak punya pilihan sama sekali.
+            Diganti <select> biasa, pola yang sama dengan pemilih alat di
+            atas, yang bekerja di semua peramban.
+
+            Kolom teksnya tetap ada karena guru yang belum punya akun pun
+            harus bisa dicatat, dan itu memang tujuan form ini sejak awal.
+          */}
           <IsianCatat label="Nama peminjam" wajib>
             <input required maxLength={120} value={form.nama_peminjam}
-              onChange={ubahNama} list="guru-terdaftar" className="input"
-              placeholder="Ketik nama, lalu pilih dari daftar" />
-            <datalist id="guru-terdaftar">
-              {daftarGuru.map((g) => (
-                <option key={g.id} value={g.nama}>
-                  {[g.mapel, g.nip].filter(Boolean).join(' · ')}
-                </option>
-              ))}
-            </datalist>
+              onChange={ubahNama} className="input"
+              placeholder="Ketik nama guru" />
+            {daftarGuru.length > 0 && (
+              <select
+                value={daftarGuru.some((g) => g.nama === form.nama_peminjam)
+                  ? form.nama_peminjam : ''}
+                onChange={pilihGuru}
+                aria-label="Pilih dari guru terdaftar"
+                className="input mt-2"
+              >
+                <option value="">Atau pilih dari guru terdaftar</option>
+                {daftarGuru.map((g) => (
+                  <option key={g.id} value={g.nama}>
+                    {g.nama}{g.mapel ? ` — ${g.mapel}` : ''}
+                  </option>
+                ))}
+              </select>
+            )}
           </IsianCatat>
           <IsianCatat label="Nomor HP" wajib>
             <input required type="tel" maxLength={20} value={form.no_hp}
