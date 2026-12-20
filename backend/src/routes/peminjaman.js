@@ -1055,8 +1055,11 @@ router.post('/:id/penggantian', wajibAdmin, async (req, res, next) => {
       wajib: true,
     });
     const jumlah = v.bilangan(req.body.jumlah, 'Jumlah', { wajib: true, min: 1, maks: 1000 });
+    // Opsional. Petugas sering mencatat penggantian sambil melayani guru
+    // lain, dan memaksa mengetik keterangan membuat pencatatan tertunda --
+    // atau diisi seadanya, yang sama tidak bergunanya dengan kosong.
     const keterangan = v.teks(req.body.keterangan, 'Keterangan barang pengganti', {
-      wajib: true, maks: 300,
+      maks: 300,
     });
 
     const { data: sekarang, error: errAmbil } = await supabaseAdmin
@@ -1125,7 +1128,8 @@ router.post('/:id/penggantian', wajibAdmin, async (req, res, next) => {
       aksi: 'Mencatat penggantian barang',
       keterangan:
         `Menerima ${jumlah} unit pengganti "${sekarang.alat?.nama_alat}" ` +
-        `(${jenis}) dari ${sekarang.nama_peminjam} — ${keterangan}`,
+        `(${jenis}) dari ${sekarang.nama_peminjam}` +
+        (keterangan ? ` — ${keterangan}` : ''),
     });
 
     const sisaBaru = sisa[jenis] - jumlah;

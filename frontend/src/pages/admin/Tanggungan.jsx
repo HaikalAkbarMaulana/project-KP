@@ -116,7 +116,8 @@ function KartuTanggungan({ item, onCatat }) {
             <li key={g.id} className="flex gap-2 text-xs text-slate-600">
               <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
               <span>
-                {g.jumlah} unit pengganti ({g.jenis}) — {g.keterangan}
+                {g.jumlah} unit pengganti ({g.jenis})
+                {g.keterangan ? ` — ${g.keterangan}` : ''}
                 <span className="text-slate-400"> · {g.dibuat_pada?.slice(0, 10)}</span>
               </span>
             </li>
@@ -156,7 +157,8 @@ function DialogPenggantian({ item, onTutup, onSelesai }) {
     setMenyimpan(true);
     try {
       const res = await api.post(`/peminjaman/${item.id}/penggantian`, {
-        jenis, jumlah: angka, keterangan: keterangan.trim(),
+        jenis, jumlah: angka,
+        ...(keterangan.trim() ? { keterangan: keterangan.trim() } : {}),
       });
       onSelesai(res.pesan || 'Penggantian tercatat.');
     } catch (err) {
@@ -198,7 +200,8 @@ function DialogPenggantian({ item, onTutup, onSelesai }) {
 
         <label className="block">
           <span className="mb-1 block text-xs font-medium text-slate-600">
-            Keterangan barang pengganti <span className="text-rose-500">*</span>
+            Keterangan barang pengganti{' '}
+            <span className="font-normal text-slate-400">(opsional)</span>
           </span>
           <textarea
             rows={2} maxLength={300} value={keterangan}
@@ -228,7 +231,7 @@ function DialogPenggantian({ item, onTutup, onSelesai }) {
           </button>
           <button
             type="submit"
-            disabled={menyimpan || berlebih || angka < 1 || !keterangan.trim()}
+            disabled={menyimpan || berlebih || angka < 1}
             className="rounded-xl bg-brand-500 px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-600 disabled:opacity-50"
           >
             {menyimpan ? 'Menyimpan...' : 'Simpan penggantian'}

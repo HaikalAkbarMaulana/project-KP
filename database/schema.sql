@@ -282,9 +282,11 @@ create table if not exists public.penggantian (
   jenis text not null check (jenis in ('rusak', 'hilang')),
   jumlah smallint not null check (jumlah > 0),
 
-  -- Wajib diisi: inilah "keterangan barang diganti" yang membedakan
-  -- penggantian dari sekadar angka berkurang.
-  keterangan text not null check (length(btrim(keterangan)) > 0),
+  -- Boleh dikosongkan. Teks kosong disimpan sebagai null supaya hanya ada
+  -- satu bentuk "tidak diisi" -- tanpa itu, '' dan '   ' dan null semuanya
+  -- berarti sama tetapi harus diperiksa satu per satu di setiap tempat yang
+  -- menampilkannya.
+  keterangan text,
 
   dicatat_oleh uuid references public.profil(id) on delete set null,
   dibuat_pada timestamptz not null default now()
@@ -577,10 +579,6 @@ begin
   if coalesce(p_jumlah, 0) <= 0 then
     raise exception 'JUMLAH_TIDAK_WAJAR';
   end if;
-  if length(btrim(coalesce(p_keterangan, ''))) = 0 then
-    raise exception 'KETERANGAN_KOSONG';
-  end if;
-
   select * into v from public.peminjaman where id = p_peminjaman for update;
   if not found then
     raise exception 'TIDAK_DITEMUKAN';
@@ -600,7 +598,8 @@ begin
   end if;
 
   insert into public.penggantian (peminjaman_id, jenis, jumlah, keterangan, dicatat_oleh)
-  values (p_peminjaman, p_jenis, p_jumlah, btrim(p_keterangan), p_admin);
+  values (p_peminjaman, p_jenis, p_jumlah,
+          nullif(btrim(coalesce(p_keterangan, '')), ''), p_admin);
 
   if p_jenis = 'rusak' then
     select jumlah_rusak into a_rusak from public.alat where id = v.alat_id for update;
