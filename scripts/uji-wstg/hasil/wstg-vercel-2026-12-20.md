@@ -5,7 +5,7 @@
 | Target | vercel |
 | Alamat API | `https://inventaris-api.vercel.app/api` |
 | Alamat Web | `https://inventaris-web-beige.vercel.app` |
-| Waktu pengujian | Senin, 21 Desember 2026 pukul 01.13 |
+| Waktu pengujian | Senin, 21 Desember 2026 pukul 01.34 |
 | Acuan | OWASP Web Security Testing Guide v4.2 |
 | Jumlah pemeriksaan | 25 |
 
@@ -16,8 +16,8 @@
 | PERINGATAN | 1 | Kelemahan yang diketahui, dengan alasan atau rencana perbaikan |
 | MANUAL | 3 | Sengaja tidak diotomatiskan, diperiksa dengan membaca kode |
 | INFO | 1 | Keterangan, bukan penilaian |
-| LULUS | 15 | Pemeriksaan terpenuhi |
-| DILEWATI | 5 | Tidak dapat dijalankan pada target ini |
+| LULUS | 16 | Pemeriksaan terpenuhi |
+| DILEWATI | 4 | Tidak dapat dijalankan pada target ini |
 
 ## Pengumpulan Informasi
 
@@ -56,8 +56,8 @@
 | WSTG-ATHZ-02 | Endpoint terbatas menolak permintaan tanpa token | **LULUS** | 10 endpoint terbatas semuanya menolak permintaan tanpa token. |
 | WSTG-ATHZ-03 | Token karangan dan algoritma "none" ditolak | **LULUS** | Ketiga bentuk token palsu ditolak; tanda tangan benar-benar diverifikasi. |
 | WSTG-ATHZ-01 | Penelusuran direktori tidak membuahkan berkas sistem | **LULUS** | Tidak ada isi berkas sistem yang terbaca. |
-| WSTG-ATHZ-04 | Data peminjaman orang lain tidak terbaca lewat tebakan id | **DILEWATI** | Permintaan dihentikan perlindungan bot bawaan platform (403 Security Checkpoint) sebelum sampai ke aplikasi, sehingga pemeriksaan ini tidak menguji apa pun. Tunggu beberapa menit lalu jalankan ulang. Terpicunya perlindungan ini sendiri menunjukkan ada lapisan pertahanan di tepi jaringan, di luar kode aplikasi. |
-| WSTG-ATHZ-02 (RLS) | Tabel rahasia tertutup bagi anon key | **LULUS** | Ketiga tabel rahasia tidak membalas satu baris pun bagi anon key — RLS bekerja. |
+| WSTG-ATHZ-04 | Data peminjaman orang lain tidak terbaca lewat tebakan id | **LULUS** | Membaca maupun mengubah peminjaman milik orang lain ditolak tanpa token. |
+| WSTG-ATHZ-02 (RLS) | Tabel rahasia tertutup bagi anon key | **LULUS** | 4 tabel rahasia tidak membalas satu baris pun bagi anon key — RLS bekerja. |
 | WSTG-ATHZ-01 (RPC) | Fungsi pengubah stok tertutup bagi anon key | **LULUS** | 3 fungsi pengubah stok menolak panggilan dengan anon key. |
 | WSTG-ATHZ-04 (RLS kolom) | Kolom nilai aset tidak terbuka bagi anon key | **LULUS** | Permintaan ditolak pada tingkat hak akses kolom Postgres, bukan hanya disaring backend. Penyaringan di backend karena itu tidak dapat dilewati dengan memanggil Supabase langsung. |
 
@@ -109,6 +109,12 @@ server: Vercel
 JWT bertanda tangan karangan, mengaku service_role -> 401 · JWT dengan alg "none" -> 403 · Teks sembarang -> 401
 ```
 
+**WSTG-ATHZ-04 — Data peminjaman orang lain tidak terbaca lewat tebakan id**
+
+```
+GET  /peminjaman/saya -> 401 · PATCH /peminjaman/:id/status -> 401
+```
+
 **WSTG-ATHZ-02 (RLS) — Tabel rahasia tertutup bagi anon key**
 
 ```
@@ -136,7 +142,7 @@ Ditemukan pada /assets/index-BHa-Gw_T.js
 **WSTG-INPV-05 — Injeksi SQL tidak membuahkan galat basis data**
 
 ```
-Balasan: 403 (33 ms) · 403 (35 ms) · 403 (33 ms) · 403 (38 ms)
+Balasan: 403 (39 ms) · 403 (36 ms) · 403 (35 ms) · 403 (32 ms)
 ```
 
 **WSTG-ATHN-03 — Pembatas laju bekerja pada endpoint publik**
