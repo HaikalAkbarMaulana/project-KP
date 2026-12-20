@@ -264,6 +264,8 @@ const ENDPOINT_ADMIN = [
   ['GET', '/laporan/peminjaman.csv'],
   ['GET', '/peminjaman'],
   ['GET', '/peminjaman/saya'],
+  ['GET', '/peminjaman/tanggungan'],
+  ['POST', '/peminjaman/00000000-0000-0000-0000-000000000000/penggantian'],
   ['GET', '/akun/saya'],
 ];
 
@@ -731,7 +733,7 @@ const clntCors = {
 // Basis data: kebijakan Row Level Security diuji langsung dengan anon key
 // ---------------------------------------------------------------------------
 
-const TABEL_RAHASIA = ['peminjaman', 'profil', 'log_aktivitas'];
+const TABEL_RAHASIA = ['peminjaman', 'profil', 'log_aktivitas', 'penggantian'];
 
 const dbRls = {
   id: 'WSTG-ATHZ-02 (RLS)',
@@ -761,7 +763,57 @@ const dbRls = {
     }
     return {
       hasil: HASIL.LULUS,
-      catatan: 'Ketiga tabel rahasia tidak membalas satu baris pun bagi anon key — RLS bekerja.',
+      catatan: `${rincian.length} tabel rahasia tidak membalas satu baris pun bagi anon key — RLS bekerja.`,
+      bukti: rincian.join(' · '),
+    };
+  },
+};
+
+// Fungsi SECURITY DEFINER berjalan dengan hak pemiliknya, jadi kalau salah
+// satu bisa dipanggil memakai anon key yang terlihat di kode frontend, seluruh
+// RLS dan hak kolom di atasnya tidak ada gunanya. Ketiganya mengubah stok
+// alat atau status peminjaman.
+const RPC_TERBATAS = [
+  ['catat_pengembalian', { p_id: '00000000-0000-0000-0000-000000000000', p_rusak: 0, p_hilang: 0 }],
+  ['catat_penggantian', { p_peminjaman: '00000000-0000-0000-0000-000000000000', p_jenis: 'rusak', p_jumlah: 1 }],
+  ['fn_sinkron_stok', {}],
+];
+
+const dbRpcTerbatas = {
+  id: 'WSTG-ATHZ-01 (RPC)',
+  nama: 'Fungsi pengubah stok tertutup bagi anon key',
+  kategori: 'Otorisasi',
+  butuh: 'db',
+  async jalankan({ supabaseUrl, anonKey }) {
+    const terbuka = [];
+    const rincian = [];
+    for (const [nama, badan] of RPC_TERBATAS) {
+      const res = await minta(`${supabaseUrl}/rest/v1/rpc/${nama}`, {
+        metode: 'POST',
+        header: {
+          apikey: anonKey,
+          Authorization: `Bearer ${anonKey}`,
+          'Content-Type': 'application/json',
+        },
+        badan: JSON.stringify(badan),
+      });
+      if (!res.ok) continue;
+      rincian.push(`${nama}: ${res.status}`);
+      // 404 berarti fungsinya tidak terlihat oleh peran anon -- itu hasil yang
+      // diinginkan. 2xx berarti ia benar-benar dijalankan.
+      if (res.status >= 200 && res.status < 300) terbuka.push(`${nama} dijalankan (${res.status})`);
+    }
+    if (!rincian.length) return { hasil: HASIL.DILEWATI, catatan: 'Supabase tidak terjangkau.' };
+    if (terbuka.length) {
+      return {
+        hasil: HASIL.GAGAL,
+        catatan: 'Fungsi pengubah stok bisa dijalankan memakai anon key yang terlihat di kode frontend.',
+        bukti: terbuka.join('\n'),
+      };
+    }
+    return {
+      hasil: HASIL.LULUS,
+      catatan: `${rincian.length} fungsi pengubah stok menolak panggilan dengan anon key.`,
       bukti: rincian.join(' · '),
     };
   },
@@ -830,8 +882,10 @@ const athnKataSandiAwal = {
       catatan: 'Kata sandi awal guru berupa NIP, yang bukan rahasia. Aplikasi memaksa '
         + 'penggantiannya sebelum fitur apa pun bisa dipakai, dan penjagaan itu ada di server '
         + '(middleware/auth.js, penanda harus_ganti_sandi), bukan hanya di layar. '
-        + 'Perlindungan kata sandi bocor (HaveIBeenPwned) di Supabase Auth masih nonaktif '
-        + 'karena memerlukan penyetelan di dashboard, bukan di kode.',
+        + 'Panjang minimal kata sandi di Supabase Auth dinaikkan menjadi 8, sejalan dengan '
+        + 'pemeriksaan backend. Perlindungan kata sandi bocor (HaveIBeenPwned) tetap nonaktif '
+        + 'karena hanya tersedia pada paket Pro ke atas sedangkan sekolah memakai paket gratis '
+        + '— keterbatasan layanan, bukan sesuatu yang dapat diatasi dari kode.',
     };
   },
 };
@@ -882,6 +936,7 @@ export const PEMERIKSAAN = [
   athzTraversal,
   athzIdor,
   dbRls,
+  dbRpcTerbatas,
   dbKolomSensitif,
   sessTanpaCookie,
   sessBatasWaktu,
