@@ -20,6 +20,73 @@ const SARINGAN = [
 const LABEL_SARINGAN = Object.fromEntries(SARINGAN.map((s) => [s.nilai, s.label]));
 
 /** Riwayat peminjaman milik guru yang sedang masuk. */
+/**
+ * Tanggungan penggantian milik guru sendiri.
+ *
+ * Guru hanya melihat, tidak bisa mencatat penggantian sendiri: yang
+ * menerima barang pengganti tetap petugas lab, dan merekalah yang
+ * mencatatnya. Tanpa baris ini, satu-satunya cara guru tahu dirinya masih
+ * punya tanggungan adalah ditagih petugas lewat WhatsApp.
+ */
+function Tanggungan({ item }) {
+  const wajib = {
+    rusak: item.tanggungan_rusak ?? 0,
+    hilang: item.tanggungan_hilang ?? 0,
+  };
+  const sudah = { rusak: 0, hilang: 0 };
+  for (const g of item.penggantian ?? []) sudah[g.jenis] += g.jumlah;
+
+  const sisa = {
+    rusak: Math.max(0, wajib.rusak - sudah.rusak),
+    hilang: Math.max(0, wajib.hilang - sudah.hilang),
+  };
+  const totalSisa = sisa.rusak + sisa.hilang;
+  const totalWajib = wajib.rusak + wajib.hilang;
+
+  // Unit yang rusak atau hilang tetapi tidak dibebankan — petugas menilai
+  // kerusakannya bukan akibat pemakaian guru, misalnya alat yang memang
+  // sudah uzur. Guru perlu tahu ini, supaya tidak mengira masih berutang.
+  const adaPembebasan =
+    (item.jumlah_kembali_rusak ?? 0) + (item.jumlah_hilang ?? 0) > totalWajib;
+
+  if (totalWajib === 0 && !adaPembebasan) return null;
+
+  return (
+    <div className="flex gap-3">
+      <dt className="w-16 shrink-0 text-xs uppercase tracking-wide text-slate-400">
+        Ganti
+      </dt>
+      <dd className="min-w-0 flex-1">
+        {totalSisa > 0 ? (
+          <>
+            <p className="text-sm font-semibold text-amber-700">
+              {totalSisa} unit menunggu pengganti
+              <span className="font-normal text-slate-500">
+                {' '}({[
+                  sisa.rusak > 0 ? `${sisa.rusak} rusak` : null,
+                  sisa.hilang > 0 ? `${sisa.hilang} hilang` : null,
+                ].filter(Boolean).join(', ')})
+              </span>
+            </p>
+            <p className="text-xs text-slate-500">
+              Serahkan penggantinya ke petugas lab.
+            </p>
+          </>
+        ) : totalWajib > 0 ? (
+          <p className="text-sm text-emerald-700">Sudah diganti seluruhnya</p>
+        ) : null}
+
+        {adaPembebasan && (
+          <p className="mt-1 text-xs text-slate-500">
+            Sebagian tidak dibebankan kepada Anda
+            {item.alasan_bebas_ganti ? ` — ${item.alasan_bebas_ganti}` : ''}
+          </p>
+        )}
+      </dd>
+    </div>
+  );
+}
+
 export default function PeminjamanSaya() {
   const { pengguna } = useAuth();
   const [status, setStatus] = useState('');
@@ -173,6 +240,8 @@ function KartuPengajuan({ item, onBatal }) {
             <dd className="min-w-0 flex-1 break-words text-xs text-slate-500">{item.catatan_admin}</dd>
           </div>
         )}
+
+        <Tanggungan item={item} />
       </dl>
 
       {/* Pembatalan sendiri hanya selama belum ditinjau. Setelah disetujui,

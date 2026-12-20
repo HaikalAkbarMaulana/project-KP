@@ -214,7 +214,8 @@ router.get('/saya', wajibGuru, async (req, res, next) => {
         id, kode_peminjaman, jumlah, keperluan, status, catatan_admin,
         tanggal_pinjam, tanggal_rencana_kembali, tanggal_kembali_aktual,
         jumlah_kembali_rusak, jumlah_hilang, dibuat_pada,
-        ${RELASI_ALAT}
+        tanggungan_rusak, tanggungan_hilang, alasan_bebas_ganti,
+        ${RELASI_ALAT}, ${RELASI_PENGGANTIAN}
       `)
       .eq('guru_id', req.pengguna.id)
       .order('dibuat_pada', { ascending: false })
