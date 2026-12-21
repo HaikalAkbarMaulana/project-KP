@@ -16,10 +16,13 @@ import { angka, rupiah, waktuLengkap } from '../../lib/format';
 // SVG dengan warna harfiah, jadi nilainya tidak bisa memakai kelas Tailwind.
 const HIJAU = '#24802f';
 const AMBER = '#d97706';
+const BATU = '#64748b';
 const ABU_GARIS = '#e2e8f0';
 const ABU_TEKS = '#94a3b8';
 
-const WARNA_KONDISI = [HIJAU, AMBER];
+// Urutannya mengikuti kondisiUnit dari peladen: layak pakai, rusak,
+// tidak layak pakai. Warnanya disamakan dengan lencana di katalog.
+const WARNA_KONDISI = { 'Layak pakai': HIJAU, Rusak: AMBER, 'Tidak layak pakai': BATU };
 
 const GAYA_TOOLTIP = {
   borderRadius: 12,
@@ -147,8 +150,8 @@ export default function Dashboard() {
                   data={r.kondisiUnit} dataKey="jumlah" nameKey="nama"
                   innerRadius={58} outerRadius={88} paddingAngle={3} stroke="#ffffff" strokeWidth={2}
                 >
-                  {r.kondisiUnit.map((entri, i) => (
-                    <Cell key={entri.nama} fill={WARNA_KONDISI[i % WARNA_KONDISI.length]} />
+                  {r.kondisiUnit.map((entri) => (
+                    <Cell key={entri.nama} fill={WARNA_KONDISI[entri.nama] ?? BATU} />
                   ))}
                 </Pie>
                 <Legend verticalAlign="bottom" iconType="circle" wrapperStyle={{ fontSize: 13 }} />

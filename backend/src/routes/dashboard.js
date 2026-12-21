@@ -41,7 +41,7 @@ router.get('/ringkasan', wajibAdmin, async (req, res, next) => {
     const [resAlat, resPeminjaman, resRuangan, resKategori, resLog] = await Promise.all([
       supabaseAdmin
         .from('alat')
-        .select('id, nama_alat, jumlah_baik, jumlah_rusak, jumlah_total, jumlah_tersedia, jumlah_dipinjam, harga_satuan')
+        .select('id, nama_alat, jumlah_baik, jumlah_rusak, jumlah_tidak_layak, jumlah_total, jumlah_tersedia, jumlah_dipinjam, harga_satuan')
         .limit(BATAS_ALAT),
       supabaseAdmin
         .from('peminjaman')
@@ -71,11 +71,12 @@ router.get('/ringkasan', wajibAdmin, async (req, res, next) => {
       (jml, a) => ({
         baik: jml.baik + a.jumlah_baik,
         rusak: jml.rusak + a.jumlah_rusak,
+        tidakLayak: jml.tidakLayak + a.jumlah_tidak_layak,
         dipinjam: jml.dipinjam + a.jumlah_dipinjam,
         tersedia: jml.tersedia + a.jumlah_tersedia,
         total: jml.total + a.jumlah_total,
       }),
-      { baik: 0, rusak: 0, dipinjam: 0, tersedia: 0, total: 0 }
+      { baik: 0, rusak: 0, tidakLayak: 0, dipinjam: 0, tersedia: 0, total: 0 }
     );
 
     const nilaiAset = daftarAlat.reduce(
@@ -110,6 +111,7 @@ router.get('/ringkasan', wajibAdmin, async (req, res, next) => {
         unitTersedia: unit.tersedia,
         unitDipinjam: unit.dipinjam,
         unitRusak: unit.rusak,
+        unitTidakLayak: unit.tidakLayak,
         totalRuangan: resRuangan.count ?? 0,
         totalKategori: resKategori.count ?? 0,
         nilaiAset,
@@ -122,7 +124,8 @@ router.get('/ringkasan', wajibAdmin, async (req, res, next) => {
         kondisiUnit: [
           { nama: 'Layak pakai', jumlah: unit.baik },
           { nama: 'Rusak', jumlah: unit.rusak },
-        ],
+          { nama: 'Tidak layak pakai', jumlah: unit.tidakLayak },
+        ].filter((k) => k.jumlah > 0),
         statusRingkasan,
         peminjamanPerBulan: bulan.map((b) => ({ nama: b.label, jumlah: perBulan[b.kunci] })),
         alatSeringDipinjam: [...seringDipinjam.entries()]
