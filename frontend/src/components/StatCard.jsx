@@ -26,7 +26,7 @@ export default function StatCard({ ikon: Ikon, label, nilai, satuan, catatan, wa
   const gayaTren = tren ? GAYA_TREN[tren.arah] : null;
 
   return (
-    <div className="group flex items-start gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition-shadow hover:shadow-md">
+    <div className="group flex min-w-0 items-start gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition-shadow hover:shadow-md">
       <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${WARNA[warna]}`}>
         <Ikon size={20} strokeWidth={2} />
       </div>
@@ -35,7 +35,7 @@ export default function StatCard({ ikon: Ikon, label, nilai, satuan, catatan, wa
         <p className="text-sm text-slate-500">{label}</p>
 
         <div className="flex flex-wrap items-baseline gap-x-2">
-          <p className="font-display text-2xl font-bold leading-tight text-ink-900">
+          <p className="font-display text-2xl font-bold leading-tight text-ink-900 break-words">
             {nilai}
             {satuan && <span className="ml-1 text-sm font-medium text-slate-400">{satuan}</span>}
           </p>

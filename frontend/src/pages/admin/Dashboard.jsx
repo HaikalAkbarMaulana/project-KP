@@ -90,7 +90,10 @@ export default function Dashboard() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+      {/* Lima kolom baru dipakai pada layar sangat lebar. Pada layar 1366 px
+          yang lazim di sekolah, bilah samping menyisakan ~1110 px, dan lima
+          kolom membuat kartu nilai aset meluber keluar layar. */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
         <StatCard
           ikon={Boxes} label="Jenis alat" nilai={angka(r.totalJenisAlat)}
           catatan={`${angka(r.totalUnit)} unit seluruhnya`} warna="brand"
